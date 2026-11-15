@@ -2,3 +2,6 @@
 
 # Stage 1 - UI toolkit (window, widgets, painting, threads, signals)
 PySide6>=6.6
+
+# Stage 2 - test runner (the AI providers themselves use only the standard library)
+pytest>=8.0

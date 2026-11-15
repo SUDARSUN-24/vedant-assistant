@@ -32,3 +32,7 @@ class AIProvider(ABC):
     def describe(self) -> str:
         """Short label for the UI, e.g. 'ollama · llama3.2'."""
         return self.name
+
+    def health(self) -> str | None:
+        """Cheap readiness check. Return None when ready, else what the user should fix. May block."""
+        return None

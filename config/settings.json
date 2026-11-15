@@ -1,4 +1,13 @@
 {
   "user_name": "",
-  "provider": "echo"
+  "provider": "ollama",
+  "ollama": {
+    "host": "http://localhost:11434",
+    "model": "llama3.2"
+  },
+  "gemini": {
+    "model": "gemini-3.5-flash-lite"
+  },
+  "history_turns": 12,
+  "request_timeout_seconds": 120
 }

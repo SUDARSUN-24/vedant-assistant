@@ -36,6 +36,7 @@ def build_window(app: QApplication) -> MainWindow:
     window.chat.add_assistant(f"Online{', ' + name if name else ''}. How can I help?")
     for text, level in startup_notes:
         window.chat.add_system(text, level)
+    assistant.check_provider()
     return window
 
 

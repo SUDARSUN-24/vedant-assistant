@@ -54,8 +54,8 @@ python -m pytest        # run tests
 | Stage | Goal | Status |
 |-------|------|--------|
 | 1 - Foundation (v0.1) | venv, structure, styled window, visualizer, text chat, echo provider | done |
-| 2 - Intelligence | Ollama + Gemini providers behind one interface, history, errors in chat | in progress |
-| 3 - Voice | push-to-talk STT, spoken replies, visualizer tied to voice, graceful fallback | pending |
+| 2 - Intelligence | Ollama + Gemini providers behind one interface, history, errors in chat | done |
+| 3 - Voice | push-to-talk STT, spoken replies, visualizer tied to voice, graceful fallback | in progress |
 | 4 - Memory | SQLite + migrations, remember/recall/remind/note/task commands, reminder timer | pending |
 | 5 - Desktop + release | action registry, allowlisted apps, confirmation dialog, test suite, PyInstaller | pending |
 
@@ -76,3 +76,8 @@ Made during the build (mirrored in README "Decisions"):
 - `.env` is read by a small loader in `core/settings.py`, not python-dotenv.
 - Missing settings file is recreated from defaults; an invalid one falls back with a chat notice.
 - Transcript is one rich-text log (`ui/chat_view.py`), not bubbles.
+- Providers use REST via `urllib` (`ai/http.py`); no `requests`, no vendor SDKs.
+- Defaults: Ollama `llama3.2`; Gemini `gemini-3.5-flash-lite` (2.x models are shut down/deprecated as of Nov 2026 - check Google's model docs before changing).
+- No streaming. Provider `health()` runs once at startup in a worker.
+- History (`core/conversation.py`) is whole turns only; failed calls are not recorded.
+- Provider tests use a local stub HTTP server, so they need neither Ollama nor a key.

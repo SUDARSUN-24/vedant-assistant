@@ -14,7 +14,11 @@ APP_VERSION = "0.1"
 
 DEFAULTS: dict[str, Any] = {
     "user_name": "",
-    "provider": "echo",
+    "provider": "ollama",
+    "ollama": {"host": "http://localhost:11434", "model": "llama3.2"},
+    "gemini": {"model": "gemini-3.5-flash-lite"},
+    "history_turns": 12,
+    "request_timeout_seconds": 120,
 }
 
 
@@ -51,7 +55,33 @@ class Settings:
 
     @property
     def provider(self) -> str:
-        return str(self.data.get("provider") or "echo").strip().lower()
+        return str(self.data.get("provider") or "").strip().lower()
+
+    @property
+    def ollama_host(self) -> str:
+        return str(self.data["ollama"].get("host") or DEFAULTS["ollama"]["host"])
+
+    @property
+    def ollama_model(self) -> str:
+        return str(self.data["ollama"].get("model") or DEFAULTS["ollama"]["model"])
+
+    @property
+    def gemini_model(self) -> str:
+        return str(self.data["gemini"].get("model") or DEFAULTS["gemini"]["model"])
+
+    @property
+    def history_turns(self) -> int:
+        return self._number("history_turns", minimum=1)
+
+    @property
+    def request_timeout(self) -> float:
+        return float(self._number("request_timeout_seconds", minimum=5))
+
+    def _number(self, key: str, minimum: int) -> int:
+        try:
+            return max(minimum, int(self.data.get(key)))
+        except (TypeError, ValueError):
+            return int(DEFAULTS[key])
 
     @property
     def config_dir(self) -> Path:

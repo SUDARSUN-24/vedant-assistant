@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject
 
-from ai.base import USER, AIProvider, Message, ProviderError
+from ai.base import AIProvider, ProviderError
+from ai.prompts import build_system_prompt
 from core import signals as sig
+from core.conversation import Conversation
 from core.settings import Settings
 from core.signals import AppSignals
 from core.workers import run_async
@@ -22,11 +24,21 @@ class Assistant(QObject):
         self.settings = settings
         self.provider = provider
         self.signals = signals
+        self.conversation = Conversation(settings.history_turns)
         self._busy = False
 
     @property
     def busy(self) -> bool:
         return self._busy
+
+    def check_provider(self) -> None:
+        """Ask the provider, off the UI thread, whether it is ready; report problems in the chat."""
+
+        def report(problem: str | None) -> None:
+            if problem:
+                self.signals.system_message.emit(problem, sig.WARN)
+
+        run_async(self, self.provider.health, report, lambda _error: None)
 
     def handle_text(self, text: str) -> None:
         """Entry point for anything the user typed (or, later, said)."""
@@ -39,14 +51,25 @@ class Assistant(QObject):
     # --- AI round trip -------------------------------------------------------------
 
     def _ask_ai(self, text: str) -> None:
-        messages = [Message(USER, text)]
+        system = build_system_prompt(self.settings.user_name)
+        messages = self.conversation.build(system, text)
         self._set_busy(True)
         self.signals.state_changed.emit(sig.THINKING)
-        run_async(self, lambda: self.provider.chat(messages), self._on_reply, self._on_failure)
+        run_async(
+            self,
+            lambda: self.provider.chat(messages),
+            lambda reply: self._on_reply(text, reply),
+            self._on_failure,
+        )
 
-    def _on_reply(self, reply: str) -> None:
+    def _on_reply(self, asked: str, reply: str) -> None:
+        reply = str(reply).strip()
         self._finish()
-        self.signals.assistant_message.emit(str(reply).strip() or "(empty reply)")
+        if not reply:
+            self.signals.system_message.emit("The provider returned an empty reply.", sig.ERROR)
+            return
+        self.conversation.record(asked, reply)
+        self.signals.assistant_message.emit(reply)
 
     def _on_failure(self, error: Exception) -> None:
         self._finish()
