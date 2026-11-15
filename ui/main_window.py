@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QPushButton,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -41,6 +42,7 @@ class MainWindow(QMainWindow):
         self.resize(540, 820)
         self.setMinimumSize(420, 620)
         self._build()
+        self._build_tray()
         self._connect()
         theme.use_dark_title_bar(self)
         QApplication.instance().installEventFilter(self)
@@ -119,6 +121,7 @@ class MainWindow(QMainWindow):
         self.signals.assistant_message.connect(self.chat.add_assistant)
         self.signals.system_message.connect(self.chat.add_system)
         self.signals.mic_level.connect(self.visualizer.set_level)
+        self.signals.reminder_fired.connect(self._on_reminder)
         voice = self.assistant.voice
         voice.mic_status.connect(self._on_mic_status)
         voice.tts_status.connect(self._on_tts_status)
@@ -139,6 +142,28 @@ class MainWindow(QMainWindow):
 
     def _on_busy(self, busy: bool) -> None:
         self.send_button.setEnabled(not busy)
+
+    # --- notifications -------------------------------------------------------------
+
+    def _build_tray(self) -> None:
+        """A tray icon, used to raise Windows notifications when a reminder fires."""
+        self.tray: QSystemTrayIcon | None = None
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray = QSystemTrayIcon(self.windowIcon(), self)
+            self.tray.setToolTip(APP_NAME)
+            self.tray.activated.connect(lambda _reason: self._bring_to_front())
+            self.tray.messageClicked.connect(self._bring_to_front)
+            self.tray.show()
+
+    def _bring_to_front(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _on_reminder(self, text: str) -> None:
+        if self.tray is not None:
+            self.tray.showMessage(f"{APP_NAME} reminder", text, self.windowIcon(), 10000)
+        QApplication.alert(self)  # flash the taskbar button if the window is in the background
 
     # --- voice ---------------------------------------------------------------------
 

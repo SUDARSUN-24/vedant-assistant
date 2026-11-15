@@ -26,6 +26,7 @@ DEFAULTS: dict[str, Any] = {
         "language": "en-US",
         "max_listen_seconds": 30,
     },
+    "memory": {"max_injected": 5},
 }
 
 
@@ -103,6 +104,14 @@ class Settings:
     @property
     def max_listen_seconds(self) -> int:
         return self._number("max_listen_seconds", minimum=2, section="voice")
+
+    @property
+    def max_injected_memories(self) -> int:
+        return self._number("max_injected", minimum=0, section="memory")
+
+    @property
+    def db_path(self) -> Path:
+        return self.root / "data" / "vedant.db"
 
     def _number(self, key: str, minimum: int, section: str | None = None) -> int:
         source = self.data[section] if section else self.data

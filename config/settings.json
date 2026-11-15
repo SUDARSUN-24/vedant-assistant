@@ -16,5 +16,8 @@
     "voice_name": "",
     "language": "en-US",
     "max_listen_seconds": 30
+  },
+  "memory": {
+    "max_injected": 5
   }
 }

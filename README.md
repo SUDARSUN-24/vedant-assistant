@@ -4,7 +4,7 @@ A personal AI desktop assistant for Windows with a JARVIS-style look: a dark, mi
 window, a circular animated visualizer, text and voice chat, long-term memory, reminders,
 notes, tasks, and a strict allowlist for opening desktop apps.
 
-> Status: **Stage 3 of 5 - Voice**. See [Roadmap](#roadmap).
+> Status: **Stage 4 of 5 - Memory**. See [Roadmap](#roadmap).
 
 ## Setup
 
@@ -42,6 +42,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 | `voice.voice_name` | `""` | Part of an installed Windows voice name, e.g. `"David"` or `"Zira"`. Empty uses the system default. |
 | `voice.language` | `en-US` | Language you speak, as a BCP-47 code (`en-GB`, `en-IN`, `hi-IN`, ...). |
 | `voice.max_listen_seconds` | `30` | Longest single recording. |
+| `memory.max_injected` | `5` | How many saved memories are given to the AI with each message. `0` turns this off. |
 
 Restart VEDANT after editing the file. Secrets never go in the repo.
 
@@ -71,6 +72,37 @@ notepad .env
 
 Provider problems (server not running, missing model, missing key, rate limit) are shown
 in the chat as a notice or error. They never crash the app.
+
+## Commands
+
+Type these or say them. They run instantly on your PC and work even with no AI provider.
+Anything else is treated as conversation and sent to the AI. A leading "Vedant," or
+"please" is ignored, and so are capitals and a final full stop.
+
+| Say or type | What happens |
+|-------------|--------------|
+| `remember that my sister Asha lives in Pune` | Saves a long-term memory. |
+| `what do you remember about my sister` | Lists memories matching those keywords. |
+| `what do you remember` | Lists the latest memories. |
+| `remind me to call Asha at 5pm` | Sets a reminder. Also: `in 10 minutes`, `in an hour`, `at 17:30`, `at noon`, `tomorrow at 9am`, `tonight at 8`, or `remind me in 20 minutes to check the oven`. |
+| `list reminders` | Shows pending reminders. |
+| `note the demo is on Friday` | Saves a note. Also `take a note: ...`. |
+| `list notes` | Shows the latest notes. |
+| `add task renew passport` | Adds a task and tells you its number. |
+| `list tasks` | Shows open tasks with their numbers. |
+| `complete task 2` | Marks a task as done. Also `mark task 2 as done`. |
+
+**Memory and the AI.** Each message you send to the AI carries the saved memories that share
+keywords with it (topped up with your most recent ones), so "which editor do I like?" works
+after "remember that my favourite editor is Neovim".
+
+**Reminders.** A timer checks every 5 seconds. When a reminder is due, VEDANT shows a
+Windows notification from its tray icon, flashes the taskbar, writes it in the chat and says
+it aloud. Reminders that came due while the app was closed fire the next time it starts,
+marked as missed. VEDANT must be running for a reminder to fire on time.
+
+**Where it lives.** Everything is in one SQLite file, `data/vedant.db`, created on first run.
+Back it up by copying the file; delete it to start fresh.
 
 ## Voice
 
@@ -124,8 +156,8 @@ python -m pytest
 | 1 - Foundation (v0.1) | Styled window, animated visualizer, text chat, echo provider | done |
 | 2 - Intelligence | Ollama + Gemini providers, conversation history | done |
 | 3 - Voice | Push-to-talk input, spoken replies | done |
-| 4 - Memory | SQLite memory, reminders, notes, tasks | next |
-| 5 - Desktop + release | Allowlisted app launching, tests, `Vedant.exe` | pending |
+| 4 - Memory | SQLite memory, reminders, notes, tasks | done |
+| 5 - Desktop + release | Allowlisted app launching, tests, `Vedant.exe` | next |
 
 ## Decisions
 
@@ -155,3 +187,18 @@ Choices made during the build, each with its reason.
 | All replies are spoken when voice is on, including replies to typed messages | One simple rule; the VOICE toggle is one click away. |
 | Symbols such as `*`, `#` and backticks are stripped before speaking | Models sometimes emit markdown, which sounds terrible read aloud. |
 | edge-tts was not added | It is optional in the spec, needs internet, and pyttsx3 already covers spoken replies offline. |
+| The database is `data/vedant.db` next to the app, and is gitignored | Easy to find, back up and delete; personal data never lands in the repo. |
+| Schema version is kept in SQLite's `PRAGMA user_version`; migrations are an append-only list | No migration framework needed, and upgrades are one transaction each. |
+| If the database cannot be opened, VEDANT runs on an in-memory one and says so | Chat should still work when the disk or file is the problem. |
+| The built-in commands are matched by pattern, locally, before the AI is involved | They are instant, work offline and with any provider, and never depend on a model following instructions. |
+| Commands and AI-requested actions share one action registry | One validation path and one set of handlers to test. |
+| Time phrases are parsed by a small built-in parser, not `dateparser` | Covers the common reminder phrases without a heavy dependency; unknown phrases get a hint instead of a guess. |
+| "at 5" with no am/pm means the next time the clock shows 5 | Said at 2 pm it means 5 pm, which is what people intend. |
+| Keyword search ignores common words and a plural "s" | "what do you remember about my dogs" should find "my dog is called Rex". |
+| The AI receives keyword matches first, then the newest memories as filler | Questions with no useful keywords ("who am I?") still get context. |
+| Saving the same memory twice keeps one copy | Repeating yourself should not clutter recall. |
+| `list reminders`, `list notes` and `complete task N` were added beside the six required commands | Stored items are not useful if you cannot see them or tick them off. Nothing else was added. |
+| Tasks are referred to by their permanent number | "complete task 2" stays unambiguous as the list changes. |
+| Reminders are polled every 5 seconds and held back while you are talking or VEDANT is thinking | Simple and accurate enough, and a reminder never talks over you. |
+| Reminder notifications use a tray icon balloon plus a taskbar flash | Built into Qt, so no notification library is needed. |
+| Command replies are added to the conversation history | The AI can refer to what you just saved ("what did I just add?"). |

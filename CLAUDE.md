@@ -56,8 +56,8 @@ python -m pytest        # run tests
 | 1 - Foundation (v0.1) | venv, structure, styled window, visualizer, text chat, echo provider | done |
 | 2 - Intelligence | Ollama + Gemini providers behind one interface, history, errors in chat | done |
 | 3 - Voice | push-to-talk STT, spoken replies, visualizer tied to voice, graceful fallback | done |
-| 4 - Memory | SQLite + migrations, remember/recall/remind/note/task commands, reminder timer | in progress |
-| 5 - Desktop + release | action registry, allowlisted apps, confirmation dialog, test suite, PyInstaller | pending |
+| 4 - Memory | SQLite + migrations, remember/recall/remind/note/task commands, reminder timer | done |
+| 5 - Desktop + release | action registry, allowlisted apps, confirmation dialog, test suite, PyInstaller | in progress |
 
 ## Decisions
 Given by the user (not up for debate):
@@ -87,3 +87,12 @@ Made during the build (mirrored in README "Decisions"):
   the idle pump and post-stop drain exist to swallow it - keep them.
 - `core/voice_io.py` is the only bridge between voice backends and Qt signals.
 - Talking/typing interrupts speech. All replies are spoken when VOICE is on. No edge-tts.
+- DB is `data/vedant.db` (gitignored). Schema version = `PRAGMA user_version`; `memory/db.py`
+  MIGRATIONS is append-only - never edit a shipped migration. DB failure -> in-memory fallback.
+- The store is used from the UI thread only (queries are tiny). Do not touch it from workers.
+- Built-in commands are regex-matched in `core/commands.py` before the AI is asked, and run
+  through the same `ActionRegistry` the AI uses.
+- Time phrases: `core/timeparse.py` (no dateparser). Unknown phrase -> hint, never a guess.
+- AI context gets keyword-matched memories, then newest as filler (`Store.relevant_memories`).
+- Extra commands beyond the spec's six: list reminders, list notes, complete task N. No more.
+- Reminders: 5 s QTimer poll, deferred while busy/listening; tray balloon + taskbar flash.

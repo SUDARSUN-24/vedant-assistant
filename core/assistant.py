@@ -1,17 +1,25 @@
-"""The orchestrator: takes typed or spoken input, gets a reply, shows and speaks it.
-Everything it has to tell the UI goes out through AppSignals."""
+"""The orchestrator: takes typed or spoken input, runs a command or asks the AI, then shows
+and speaks the reply. Everything it has to tell the UI goes out through AppSignals."""
 from __future__ import annotations
 
-from PySide6.QtCore import QObject
+from datetime import datetime, timedelta
 
+from PySide6.QtCore import QObject, QTimer
+
+from actions.registry import ActionError, ActionRegistry, ActionRequest
 from ai.base import AIProvider, ProviderError
 from ai.prompts import build_system_prompt
 from core import signals as sig
+from core.commands import Hint, parse_command
 from core.conversation import Conversation
 from core.settings import Settings
 from core.signals import AppSignals
+from core.timeparse import describe_when
 from core.voice_io import VoiceIO
 from core.workers import run_async
+from memory.store import Store
+
+REMINDER_POLL_MS = 5000
 
 
 class Assistant(QObject):
@@ -21,6 +29,8 @@ class Assistant(QObject):
         provider: AIProvider,
         signals: AppSignals,
         voice: VoiceIO,
+        store: Store,
+        registry: ActionRegistry,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -28,6 +38,8 @@ class Assistant(QObject):
         self.provider = provider
         self.signals = signals
         self.voice = voice
+        self.store = store
+        self.registry = registry
         self.conversation = Conversation(settings.history_turns)
         self.speak_replies = settings.speak_replies
         self._busy = False
@@ -36,10 +48,19 @@ class Assistant(QObject):
         voice.listen_failed.connect(self._on_listen_failed)
         voice.speech_started.connect(self._on_speech_started)
         voice.speech_finished.connect(self._on_speech_finished)
+        self._reminder_timer = QTimer(self)
+        self._reminder_timer.setInterval(REMINDER_POLL_MS)
+        self._reminder_timer.timeout.connect(self.check_reminders)
 
     @property
     def busy(self) -> bool:
         return self._busy
+
+    def start(self) -> None:
+        """Begin background duties: provider health check and the reminder timer."""
+        self.check_provider()
+        self._reminder_timer.start()
+        QTimer.singleShot(1500, self.check_reminders)  # reminders that came due while closed
 
     def check_provider(self) -> None:
         """Ask the provider, off the UI thread, whether it is ready; report problems in the chat."""
@@ -57,7 +78,40 @@ class Assistant(QObject):
             return
         self.voice.stop_speaking()
         self.signals.user_message.emit(text)
-        self._ask_ai(text)
+        command = parse_command(text)
+        if isinstance(command, Hint):
+            self.say(command.message)
+        elif isinstance(command, ActionRequest):
+            self._run_command(text, command)
+        else:
+            self._ask_ai(text)
+
+    # --- built-in commands -----------------------------------------------------------
+
+    def _run_command(self, text: str, request: ActionRequest) -> None:
+        """Run a command the user gave directly. Fast (SQLite), so it stays on the UI thread."""
+        try:
+            reply = self.registry.run(request)
+        except ActionError as exc:
+            reply = str(exc)
+        except Exception as exc:  # noqa: BLE001 - a broken action must not take the app down
+            self.signals.system_message.emit(f"That did not work: {type(exc).__name__}: {exc}", sig.ERROR)
+            return
+        self.conversation.record(text, reply)
+        self.say(reply)
+
+    # --- reminders -------------------------------------------------------------------
+
+    def check_reminders(self) -> None:
+        if self._busy or self.voice.listening:
+            return  # do not talk over the user; the next tick will catch it
+        now = datetime.now()
+        for reminder in self.store.due_reminders(now):
+            self.store.mark_reminder_fired(reminder.id)
+            late = now - reminder.due_at > timedelta(minutes=2)
+            prefix = f"Missed reminder from {describe_when(reminder.due_at, now)}" if late else "Reminder"
+            self.signals.reminder_fired.emit(reminder.text)
+            self.say(f"{prefix}: {reminder.text}.")
 
     # --- voice ---------------------------------------------------------------------
 
@@ -102,7 +156,8 @@ class Assistant(QObject):
     # --- AI round trip -------------------------------------------------------------
 
     def _ask_ai(self, text: str) -> None:
-        system = build_system_prompt(self.settings.user_name)
+        memories = self.store.relevant_memories(text, self.settings.max_injected_memories)
+        system = build_system_prompt(self.settings.user_name, memories=[m.content for m in memories])
         messages = self.conversation.build(system, text)
         self._set_busy(True)
         self._set_state(sig.THINKING)
@@ -139,7 +194,7 @@ class Assistant(QObject):
         """Show a reply and, when voice output is on, speak it."""
         self.signals.assistant_message.emit(text)
         spoken = self.speak_replies and self.voice.speak(text)
-        if not spoken and self._state != sig.LISTENING:
+        if not spoken and not self._busy and self._state != sig.LISTENING:
             self._set_state(sig.IDLE)
         # When spoken, the state turns to SPEAKING as soon as the audio actually starts.
 

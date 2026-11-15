@@ -5,6 +5,8 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from actions.productivity import register_productivity
+from actions.registry import ActionRegistry
 from ai.base import ProviderError
 from ai.echo import EchoProvider
 from ai.factory import create_provider
@@ -13,6 +15,8 @@ from core.assistant import Assistant
 from core.settings import APP_NAME, load_env, load_settings
 from core.signals import AppSignals
 from core.voice_io import VoiceIO
+from memory.db import DatabaseError, connect
+from memory.store import Store
 from ui import theme
 from ui.main_window import MainWindow
 from voice.stt import GoogleSpeechToText
@@ -32,6 +36,17 @@ def build_window(app: QApplication) -> MainWindow:
         provider = EchoProvider()
         startup_notes.append((f"{exc} Falling back to the echo stub.", sig.ERROR))
 
+    try:
+        store = Store(connect(settings.db_path))
+    except (DatabaseError, OSError) as exc:
+        store = Store(connect(":memory:"))
+        startup_notes.append(
+            (f"{exc} Memory, reminders, notes and tasks will not be saved this session.", sig.ERROR)
+        )
+    app.aboutToQuit.connect(store.close)
+    registry = ActionRegistry()
+    register_productivity(registry, store)
+
     voice = VoiceIO(
         GoogleSpeechToText(settings.stt_language, settings.max_listen_seconds),
         Pyttsx3Speaker(settings.tts_rate, settings.tts_voice_name),
@@ -40,7 +55,7 @@ def build_window(app: QApplication) -> MainWindow:
     voice.level.connect(signals.mic_level)
     app.aboutToQuit.connect(voice.shutdown)
 
-    assistant = Assistant(settings, provider, signals, voice, parent=app)
+    assistant = Assistant(settings, provider, signals, voice, store, registry, parent=app)
     window = MainWindow(assistant, signals)
 
     name = settings.user_name
@@ -48,7 +63,7 @@ def build_window(app: QApplication) -> MainWindow:
     for text, level in startup_notes:
         window.chat.add_system(text, level)
     voice.start()
-    assistant.check_provider()
+    assistant.start()
     return window
 
 
