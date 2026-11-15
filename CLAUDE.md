@@ -55,8 +55,8 @@ python -m pytest        # run tests
 |-------|------|--------|
 | 1 - Foundation (v0.1) | venv, structure, styled window, visualizer, text chat, echo provider | done |
 | 2 - Intelligence | Ollama + Gemini providers behind one interface, history, errors in chat | done |
-| 3 - Voice | push-to-talk STT, spoken replies, visualizer tied to voice, graceful fallback | in progress |
-| 4 - Memory | SQLite + migrations, remember/recall/remind/note/task commands, reminder timer | pending |
+| 3 - Voice | push-to-talk STT, spoken replies, visualizer tied to voice, graceful fallback | done |
+| 4 - Memory | SQLite + migrations, remember/recall/remind/note/task commands, reminder timer | in progress |
 | 5 - Desktop + release | action registry, allowlisted apps, confirmation dialog, test suite, PyInstaller | pending |
 
 ## Decisions
@@ -81,3 +81,9 @@ Made during the build (mirrored in README "Decisions"):
 - No streaming. Provider `health()` runs once at startup in a worker.
 - History (`core/conversation.py`) is whole turns only; failed calls are not recorded.
 - Provider tests use a local stub HTTP server, so they need neither Ollama nor a key.
+- Push-to-talk = TALK button or F2 (window-focused only); records raw frames while held (`voice/stt.py`).
+- pyttsx3 lives on one dedicated thread with a manually pumped loop (`voice/tts.py`). Do not call
+  pyttsx3 from any other thread. After `stop()`, SAPI emits a stray end-of-stream event ~0.4 s later;
+  the idle pump and post-stop drain exist to swallow it - keep them.
+- `core/voice_io.py` is the only bridge between voice backends and Qt signals.
+- Talking/typing interrupts speech. All replies are spoken when VOICE is on. No edge-tts.

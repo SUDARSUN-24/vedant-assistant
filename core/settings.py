@@ -19,6 +19,13 @@ DEFAULTS: dict[str, Any] = {
     "gemini": {"model": "gemini-3.5-flash-lite"},
     "history_turns": 12,
     "request_timeout_seconds": 120,
+    "voice": {
+        "speak_replies": True,
+        "rate": 185,
+        "voice_name": "",
+        "language": "en-US",
+        "max_listen_seconds": 30,
+    },
 }
 
 
@@ -77,11 +84,33 @@ class Settings:
     def request_timeout(self) -> float:
         return float(self._number("request_timeout_seconds", minimum=5))
 
-    def _number(self, key: str, minimum: int) -> int:
+    @property
+    def speak_replies(self) -> bool:
+        return bool(self.data["voice"].get("speak_replies", True))
+
+    @property
+    def tts_rate(self) -> int:
+        return self._number("rate", minimum=80, section="voice")
+
+    @property
+    def tts_voice_name(self) -> str:
+        return str(self.data["voice"].get("voice_name") or "")
+
+    @property
+    def stt_language(self) -> str:
+        return str(self.data["voice"].get("language") or DEFAULTS["voice"]["language"])
+
+    @property
+    def max_listen_seconds(self) -> int:
+        return self._number("max_listen_seconds", minimum=2, section="voice")
+
+    def _number(self, key: str, minimum: int, section: str | None = None) -> int:
+        source = self.data[section] if section else self.data
+        default = DEFAULTS[section][key] if section else DEFAULTS[key]
         try:
-            return max(minimum, int(self.data.get(key)))
+            return max(minimum, int(source.get(key)))
         except (TypeError, ValueError):
-            return int(DEFAULTS[key])
+            return int(default)
 
     @property
     def config_dir(self) -> Path:

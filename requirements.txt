@@ -5,3 +5,8 @@ PySide6>=6.6
 
 # Stage 2 - test runner (the AI providers themselves use only the standard library)
 pytest>=8.0
+
+# Stage 3 - voice
+SpeechRecognition>=3.10   # speech-to-text client, includes the free Google recognizer
+PyAudio>=0.2.14           # microphone capture (required by SpeechRecognition's Microphone)
+pyttsx3>=2.90             # offline text-to-speech through Windows SAPI5

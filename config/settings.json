@@ -9,5 +9,12 @@
     "model": "gemini-3.5-flash-lite"
   },
   "history_turns": 12,
-  "request_timeout_seconds": 120
+  "request_timeout_seconds": 120,
+  "voice": {
+    "speak_replies": true,
+    "rate": 185,
+    "voice_name": "",
+    "language": "en-US",
+    "max_listen_seconds": 30
+  }
 }

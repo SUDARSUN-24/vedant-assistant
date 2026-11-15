@@ -21,3 +21,4 @@ class AppSignals(QObject):
     user_message = Signal(str)         # something the user typed or said
     assistant_message = Signal(str)    # a reply from VEDANT
     system_message = Signal(str, str)  # (text, level) notices and errors
+    mic_level = Signal(float)          # live microphone level 0..1 while listening

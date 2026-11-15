@@ -57,6 +57,18 @@ QPushButton {{
 QPushButton:hover {{ background: rgba(0, 216, 255, 0.10); border-color: {ACCENT}; }}
 QPushButton:pressed, QPushButton:checked {{ background: rgba(0, 216, 255, 0.24); border-color: {ACCENT}; }}
 QPushButton:disabled {{ color: {MUTED}; border-color: {BORDER}; }}
+#Toggle {{
+    color: {MUTED};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 400;
+    background: transparent;
+}}
+#Toggle:checked {{ color: {ACCENT}; border-color: {ACCENT_DIM}; background: transparent; }}
+#Toggle:hover {{ border-color: {ACCENT}; }}
+#Toggle:disabled {{ color: {FAINT}; border-color: {BORDER}; }}
 QTextBrowser {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
 QScrollBar::handle:vertical {{ background: {BORDER}; border-radius: 4px; min-height: 28px; }}
