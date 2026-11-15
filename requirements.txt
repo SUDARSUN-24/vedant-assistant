@@ -1,0 +1,4 @@
+# VEDANT dependencies. Each entry states why it is here (see README "Dependencies").
+
+# Stage 1 - UI toolkit (window, widgets, painting, threads, signals)
+PySide6>=6.6

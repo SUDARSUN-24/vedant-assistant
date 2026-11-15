@@ -1,0 +1,15 @@
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local user data (SQLite database)
+data/
+
+# PyInstaller output
+build/
+dist/

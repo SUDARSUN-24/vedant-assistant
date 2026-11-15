@@ -1,0 +1,78 @@
+# VEDANT - project rules for Claude
+
+VEDANT is a personal AI desktop assistant for Windows (JARVIS-style). The user has
+limited time: a working, polished, portfolio-ready app beats a large unfinished one.
+**Do not add features outside the scope list.**
+
+## Scope (v1)
+- Text chat with an AI, push-to-talk voice input, spoken replies.
+- Animated circular visualizer reacting to idle / listening / thinking / speaking.
+- Long-term memory in SQLite.
+- Approved desktop commands (open allowlisted apps only).
+- Reminders, notes and simple tasks.
+- Out of scope for v1: always-listening wake word, embeddings, paid APIs.
+
+## Working rules
+- Python 3.11+, Windows target. Use `pathlib`. README commands are PowerShell, not bash.
+- Keep the UI responsive: AI calls, voice capture and TTS run in worker threads and talk
+  to the UI through Qt signals. Never block the UI thread.
+- The AI must never run arbitrary shell commands. It returns structured JSON for an
+  action; the app validates it against the action registry, then runs it. Anything beyond
+  opening an allowlisted app needs a confirmation prompt in the UI.
+- No paid services. No hardcoded secrets. Keys come from environment / `.env` (gitignored).
+- Install only the dependencies a stage needs; state why each is there in README.
+- Keep modules small and focused (about 300 lines max).
+- Do not ask questions unless truly blocked. Record every choice in README "Decisions"
+  with a one-line reason, and mirror it in the Decisions section below.
+- Each stage must run and be verified before the next starts. Commit at the end of each
+  stage with a clear message. After each stage give a 5-line status with the exact
+  command to try it, then continue automatically.
+
+## Layout
+The repository root *is* the `vedant/` folder from the spec.
+
+```
+main.py        entry point
+ui/            main window, visualizer widget, chat view, theme
+core/          assistant orchestrator, settings loader, event signals, workers
+ai/            base provider, ollama.py, gemini.py, prompts.py
+voice/         stt.py, tts.py (degrade gracefully if library or mic is missing)
+memory/        db.py (schema + migrations), store.py (CRUD)
+actions/       registry.py, apps.py, productivity.py
+config/        settings.json, apps.json
+tests/         pytest
+```
+
+## Commands
+```powershell
+.\.venv\Scripts\Activate.ps1
+python main.py          # run the app
+python -m pytest        # run tests
+```
+
+## Stage plan
+| Stage | Goal | Status |
+|-------|------|--------|
+| 1 - Foundation (v0.1) | venv, structure, styled window, visualizer, text chat, echo provider | done |
+| 2 - Intelligence | Ollama + Gemini providers behind one interface, history, errors in chat | in progress |
+| 3 - Voice | push-to-talk STT, spoken replies, visualizer tied to voice, graceful fallback | pending |
+| 4 - Memory | SQLite + migrations, remember/recall/remind/note/task commands, reminder timer | pending |
+| 5 - Desktop + release | action registry, allowlisted apps, confirmation dialog, test suite, PyInstaller | pending |
+
+## Decisions
+Given by the user (not up for debate):
+- PySide6 UI: near-black background, cyan accent, circular visualizer in the center, name "VEDANT".
+- Personality: calm, concise, JARVIS-like. User name is a config value, empty by default.
+- Pluggable AI provider interface. Default: Ollama at localhost. Second: Gemini free tier via `GEMINI_API_KEY`.
+- Voice in: push-to-talk, SpeechRecognition + free Google recognizer, behind an interface.
+- Voice out: pyttsx3 (offline SAPI5). edge-tts optional. Wake word is a stretch goal, not v1.
+- Memory: SQLite tables `memories`, `reminders`, `notes`, `tasks`; keyword retrieval first.
+- Desktop: `config/apps.json` allowlist; AI emits JSON actions validated by a registry.
+
+Made during the build (mirrored in README "Decisions"):
+- Repo root is the `vedant/` folder from the spec, so `python main.py` runs from the root.
+- No image assets: icon and visualizer are drawn with QPainter.
+- All background work goes through `core/workers.py` (`run_async`), which delivers results on the UI thread.
+- `.env` is read by a small loader in `core/settings.py`, not python-dotenv.
+- Missing settings file is recreated from defaults; an invalid one falls back with a chat notice.
+- Transcript is one rich-text log (`ui/chat_view.py`), not bubbles.
