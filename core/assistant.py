@@ -3,11 +3,13 @@ and speaks the reply. Everything it has to tell the UI goes out through AppSigna
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer
 
 from actions.registry import ActionError, ActionRegistry, ActionRequest
 from ai.base import AIProvider, ProviderError
+from ai.parsing import parse_reply
 from ai.prompts import build_system_prompt
 from core import signals as sig
 from core.commands import Hint, parse_command
@@ -31,9 +33,12 @@ class Assistant(QObject):
         voice: VoiceIO,
         store: Store,
         registry: ActionRegistry,
+        is_app: Callable[[str], bool] = lambda name: False,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
+        self._is_app = is_app  # is this name on the app allowlist?
+        self._pending: ActionRequest | None = None  # AI-requested action awaiting the user's yes/no
         self.settings = settings
         self.provider = provider
         self.signals = signals
@@ -78,27 +83,60 @@ class Assistant(QObject):
             return
         self.voice.stop_speaking()
         self.signals.user_message.emit(text)
-        command = parse_command(text)
+        command = parse_command(text, self._is_app)
         if isinstance(command, Hint):
             self.say(command.message)
         elif isinstance(command, ActionRequest):
-            self._run_command(text, command)
+            # The user asked for this directly, so it needs no confirmation.
+            reply = self._execute(command)
+            if reply is not None:
+                self.conversation.record(text, reply)
         else:
             self._ask_ai(text)
 
-    # --- built-in commands -----------------------------------------------------------
+    # --- actions ---------------------------------------------------------------------
 
-    def _run_command(self, text: str, request: ActionRequest) -> None:
-        """Run a command the user gave directly. Fast (SQLite), so it stays on the UI thread."""
+    def _execute(self, request: ActionRequest) -> str | None:
+        """Validate and run an action through the registry, then say the outcome.
+        Actions are quick (SQLite, starting a process), so this stays on the UI thread."""
         try:
             reply = self.registry.run(request)
         except ActionError as exc:
             reply = str(exc)
         except Exception as exc:  # noqa: BLE001 - a broken action must not take the app down
             self.signals.system_message.emit(f"That did not work: {type(exc).__name__}: {exc}", sig.ERROR)
-            return
-        self.conversation.record(text, reply)
+            return None
         self.say(reply)
+        return reply
+
+    def _handle_ai_action(self, request: ActionRequest) -> None:
+        """The AI asked for an action. Validate it; ask the user first unless the spec waives that."""
+        try:
+            spec, args = self.registry.validate(request)
+        except ActionError as exc:
+            self.say(str(exc))
+            return
+        if not spec.confirm:
+            self._execute(request)
+            return
+        details = ", ".join(f"{key}: {value}" for key, value in args.items())
+        summary = spec.name.replace("_", " ") + (f" ({details})" if details else "")
+        self._pending = request
+        self._set_busy(True)  # nothing else happens until the user answers
+        self._set_state(sig.IDLE)
+        self.say(f"Please confirm: {summary}.")
+        self.signals.confirm_requested.emit(summary)
+
+    def resolve_confirmation(self, approved: bool) -> None:
+        """The user answered the confirmation prompt."""
+        request, self._pending = self._pending, None
+        if request is None:
+            return
+        self._set_busy(False)
+        if approved:
+            self._execute(request)
+        else:
+            self.say("Understood. I did nothing.")
 
     # --- reminders -------------------------------------------------------------------
 
@@ -157,7 +195,11 @@ class Assistant(QObject):
 
     def _ask_ai(self, text: str) -> None:
         memories = self.store.relevant_memories(text, self.settings.max_injected_memories)
-        system = build_system_prompt(self.settings.user_name, memories=[m.content for m in memories])
+        system = build_system_prompt(
+            self.settings.user_name,
+            memories=[m.content for m in memories],
+            actions=self.registry.describe(),
+        )
         messages = self.conversation.build(system, text)
         self._set_busy(True)
         self._set_state(sig.THINKING)
@@ -176,7 +218,11 @@ class Assistant(QObject):
             self.signals.system_message.emit("The provider returned an empty reply.", sig.ERROR)
             return
         self.conversation.record(asked, reply)
-        self.say(reply)
+        parsed = parse_reply(reply)
+        if parsed.action is not None:
+            self._handle_ai_action(parsed.action)
+        else:
+            self.say(parsed.text)
 
     def _on_failure(self, error: Exception) -> None:
         self._set_busy(False)

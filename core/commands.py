@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Callable
 
 from actions.registry import ActionRequest
 from core.timeparse import parse_when
@@ -63,10 +64,17 @@ def _parse_reminder(body: str) -> ActionRequest | Hint:
     return Hint(REMIND_HELP)
 
 
-def parse_command(text: str) -> ActionRequest | Hint | None:
+_OPEN = _rule(r"(?:open|launch|start|run)(?: up)? (?P<v>.+)")
+
+
+def parse_command(text: str, is_app: Callable[[str], bool] = lambda name: False) -> ActionRequest | Hint | None:
+    """`is_app` says whether a name is on the app allowlist; only those are handled here."""
     cleaned = _PREFIX.sub("", text.strip(), count=1).strip().rstrip(".!?").strip()
     if not cleaned:
         return None
+    opening = _OPEN.fullmatch(cleaned)
+    if opening and is_app(opening["v"]):
+        return ActionRequest("open_app", {"name": opening["v"].strip()})
     reminder = re.fullmatch(r"remind me (.+)", cleaned, re.IGNORECASE | re.DOTALL)
     if reminder:
         return _parse_reminder(reminder[1])

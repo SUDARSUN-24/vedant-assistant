@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 APP_NAME = "VEDANT"
-APP_VERSION = "0.1"
+APP_VERSION = "1.0"
 
 DEFAULTS: dict[str, Any] = {
     "user_name": "",

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -122,6 +123,7 @@ class MainWindow(QMainWindow):
         self.signals.system_message.connect(self.chat.add_system)
         self.signals.mic_level.connect(self.visualizer.set_level)
         self.signals.reminder_fired.connect(self._on_reminder)
+        self.signals.confirm_requested.connect(self._on_confirm_requested)
         voice = self.assistant.voice
         voice.mic_status.connect(self._on_mic_status)
         voice.tts_status.connect(self._on_tts_status)
@@ -159,6 +161,23 @@ class MainWindow(QMainWindow):
         self.showNormal()
         self.raise_()
         self.activateWindow()
+
+    def _on_confirm_requested(self, summary: str) -> None:
+        """The AI wants to do something beyond opening an approved app: ask first."""
+        box = QMessageBox(self)
+        box.setWindowTitle(f"{APP_NAME} - confirm action")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText("The AI wants to perform an action:")
+        box.setInformativeText(f"{summary}\n\nAllow it?")
+        allow = box.addButton("Allow", QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.finished.connect(lambda _code: self.assistant.resolve_confirmation(box.clickedButton() is allow))
+        box.finished.connect(box.deleteLater)
+        self.confirm_box = box
+        self._bring_to_front()
+        box.open()  # window-modal and non-blocking: the event loop keeps running
 
     def _on_reminder(self, text: str) -> None:
         if self.tray is not None:

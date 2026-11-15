@@ -48,6 +48,8 @@ tests/         pytest
 .\.venv\Scripts\Activate.ps1
 python main.py          # run the app
 python -m pytest        # run tests
+python main.py --selftest   # headless check of every subsystem
+.\build.ps1             # build dist\Vedant.exe
 ```
 
 ## Stage plan
@@ -57,7 +59,14 @@ python -m pytest        # run tests
 | 2 - Intelligence | Ollama + Gemini providers behind one interface, history, errors in chat | done |
 | 3 - Voice | push-to-talk STT, spoken replies, visualizer tied to voice, graceful fallback | done |
 | 4 - Memory | SQLite + migrations, remember/recall/remind/note/task commands, reminder timer | done |
-| 5 - Desktop + release | action registry, allowlisted apps, confirmation dialog, test suite, PyInstaller | in progress |
+| 5 - Desktop + release | action registry, allowlisted apps, confirmation dialog, test suite, PyInstaller | done |
+
+All five stages are complete (v1.0). Not yet verified on the build machine, because Ollama was
+not installed and no `GEMINI_API_KEY` was set: a live reply from a real provider, and
+recognition of a real human voice through the microphone. Everything around them was verified
+(stub-server round trips, mic capture, the recognizer on synthesized speech).
+
+Stretch goals, only if the user asks: wake word, embeddings, edge-tts.
 
 ## Decisions
 Given by the user (not up for debate):
@@ -96,3 +105,14 @@ Made during the build (mirrored in README "Decisions"):
 - AI context gets keyword-matched memories, then newest as filler (`Store.relevant_memories`).
 - Extra commands beyond the spec's six: list reminders, list notes, complete task N. No more.
 - Reminders: 5 s QTimer poll, deferred while busy/listening; tray balloon + taskbar flash.
+- AI actions: bare JSON `{"action","args"}` found by `ai/parsing.py` (tolerates fences/prose),
+  validated by `actions/registry.py`. Text the model writes around an action is discarded;
+  the handler's result is what the user hears.
+- Confirmation: `ActionSpec.confirm` defaults to True. Only `open_app` sets it False. User-typed
+  or spoken commands skip the dialog; AI-requested ones never do. Pending confirmation = busy.
+- `open_app` takes a name only; `actions/apps.py` starts the allowlisted exe with no shell.
+  "open X" is a local command only when X is allowlisted.
+- `python main.py --selftest` (core/selftest.py) checks every subsystem headlessly; it is how a
+  packaged build is verified. `build.ps1` builds `dist\Vedant.exe` (onefile, windowed) and needs
+  `--collect-data speech_recognition` + pyttsx3 driver hidden imports.
+- When frozen, `app_root()` is the exe's folder: config/, data/ and .env live beside Vedant.exe.

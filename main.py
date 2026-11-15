@@ -5,6 +5,7 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from actions.apps import AppLauncher, load_allowlist, register_apps
 from actions.productivity import register_productivity
 from actions.registry import ActionRegistry
 from ai.base import ProviderError
@@ -44,7 +45,11 @@ def build_window(app: QApplication) -> MainWindow:
             (f"{exc} Memory, reminders, notes and tasks will not be saved this session.", sig.ERROR)
         )
     app.aboutToQuit.connect(store.close)
+    allowlist, app_warnings = load_allowlist(settings.config_dir / "apps.json")
+    startup_notes.extend((w, sig.WARN) for w in app_warnings)
+    launcher = AppLauncher(allowlist)
     registry = ActionRegistry()
+    register_apps(registry, launcher)
     register_productivity(registry, store)
 
     voice = VoiceIO(
@@ -55,7 +60,9 @@ def build_window(app: QApplication) -> MainWindow:
     voice.level.connect(signals.mic_level)
     app.aboutToQuit.connect(voice.shutdown)
 
-    assistant = Assistant(settings, provider, signals, voice, store, registry, parent=app)
+    assistant = Assistant(
+        settings, provider, signals, voice, store, registry, is_app=launcher.is_allowed, parent=app
+    )
     window = MainWindow(assistant, signals)
 
     name = settings.user_name
@@ -68,6 +75,10 @@ def build_window(app: QApplication) -> MainWindow:
 
 
 def main() -> int:
+    if "--selftest" in sys.argv[1:]:
+        from core.selftest import run_selftest
+
+        return run_selftest()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setStyleSheet(theme.STYLESHEET)

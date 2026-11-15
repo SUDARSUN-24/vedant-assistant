@@ -10,3 +10,6 @@ pytest>=8.0
 SpeechRecognition>=3.10   # speech-to-text client, includes the free Google recognizer
 PyAudio>=0.2.14           # microphone capture (required by SpeechRecognition's Microphone)
 pyttsx3>=2.90             # offline text-to-speech through Windows SAPI5
+
+# Stage 5 - packaging (only needed to build dist\Vedant.exe; build.ps1 installs it too)
+pyinstaller>=6.0

@@ -13,3 +13,7 @@ data/
 # PyInstaller output
 build/
 dist/
+*.spec
+
+# Written by --selftest
+selftest.txt

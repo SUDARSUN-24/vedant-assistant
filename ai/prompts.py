@@ -13,10 +13,24 @@ PERSONALITY = (
 )
 
 
+ACTIONS = (
+    "You can perform the actions listed below on the user's PC, and nothing else. To perform "
+    'one, reply with ONLY a JSON object and no other text, like {{"action": "open_app", "args": '
+    '{{"name": "notepad"}}}}. The app checks the request, may ask the user to confirm it, runs '
+    "it, and tells the user the result itself.\n"
+    "{actions}\n"
+    "Use an action only when the user asks for one. Never invent an action, an app name or an "
+    "argument. You cannot run commands, open files or web pages, or change settings; if the "
+    "user wants something that is not listed, say you cannot do that. For ordinary "
+    "conversation, reply in plain text, never JSON."
+)
+
+
 def build_system_prompt(
     user_name: str = "",
     now: datetime | None = None,
     memories: Sequence[str] = (),
+    actions: str = "",
 ) -> str:
     now = now or datetime.now()
     parts = [PERSONALITY]
@@ -29,4 +43,6 @@ def build_system_prompt(
             "Things the user asked you to remember. Use them when they are relevant; "
             f"do not recite them unprompted.\n{facts}"
         )
+    if actions:
+        parts.append(ACTIONS.format(actions=actions))
     return "\n\n".join(parts)

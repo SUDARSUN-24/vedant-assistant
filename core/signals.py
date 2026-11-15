@@ -23,3 +23,4 @@ class AppSignals(QObject):
     system_message = Signal(str, str)  # (text, level) notices and errors
     mic_level = Signal(float)          # live microphone level 0..1 while listening
     reminder_fired = Signal(str)       # reminder text, for the desktop notification
+    confirm_requested = Signal(str)    # the AI wants to run an action; the UI must ask the user
