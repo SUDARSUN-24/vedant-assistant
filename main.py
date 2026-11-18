@@ -3,33 +3,37 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtWidgets import QApplication
+from core.bootstrap import ensure_dependencies
 
-from actions.apps import AppLauncher, load_allowlist, register_apps
-from actions.productivity import register_productivity
-from actions.registry import ActionRegistry
-from ai.base import ProviderError
-from ai.echo import EchoProvider
-from ai.factory import create_provider
-from core import signals as sig
-from core.assistant import Assistant
-from core.settings import APP_NAME, load_env, load_settings
-from core.signals import AppSignals
-from core.voice_io import VoiceIO
-from memory.db import DatabaseError, connect
-from memory.store import Store
-from ui import theme
-from ui.main_window import MainWindow
-from voice.stt import GoogleSpeechToText
-from voice.tts import Pyttsx3Speaker
+ensure_dependencies()  # started outside the virtual environment? restart inside it
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from actions.apps import AppLauncher, load_allowlist, register_apps  # noqa: E402
+from actions.productivity import register_productivity  # noqa: E402
+from actions.registry import ActionRegistry  # noqa: E402
+from ai.base import ProviderError  # noqa: E402
+from ai.echo import EchoProvider  # noqa: E402
+from ai.factory import create_provider  # noqa: E402
+from core import signals as sig  # noqa: E402
+from core.assistant import Assistant  # noqa: E402
+from core.settings import APP_NAME, load_env, load_settings  # noqa: E402
+from core.signals import AppSignals  # noqa: E402
+from core.voice_io import VoiceIO  # noqa: E402
+from memory.db import DatabaseError, connect  # noqa: E402
+from memory.store import Store  # noqa: E402
+from ui import theme  # noqa: E402
+from ui.main_window import MainWindow  # noqa: E402
+from voice.stt import GoogleSpeechToText  # noqa: E402
+from voice.tts import Pyttsx3Speaker  # noqa: E402
 
 
 def build_window(app: QApplication) -> MainWindow:
     """Wire settings, provider, voice, assistant and window together."""
-    load_env()
+    env_warnings = load_env()
     settings = load_settings()
     signals = AppSignals(app)
-    startup_notes: list[tuple[str, str]] = [(w, sig.WARN) for w in settings.warnings]
+    startup_notes: list[tuple[str, str]] = [(w, sig.WARN) for w in env_warnings + settings.warnings]
 
     try:
         provider = create_provider(settings)

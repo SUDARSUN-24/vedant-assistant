@@ -76,5 +76,16 @@ def connect(path: Path | str) -> sqlite3.Connection:
     except sqlite3.Error as exc:
         raise DatabaseError(f"Could not open the database at {path}: {exc}") from exc
     conn.row_factory = sqlite3.Row
-    migrate(conn)
+    try:
+        migrate(conn)
+    except sqlite3.Error as exc:
+        # SQLite opens anything; a damaged or foreign file only fails on the first query.
+        conn.close()
+        raise DatabaseError(
+            f"The database at {path} could not be read ({exc}). "
+            "Move or delete that file to start with a fresh one."
+        ) from exc
+    except DatabaseError:
+        conn.close()
+        raise
     return conn

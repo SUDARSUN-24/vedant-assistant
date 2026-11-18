@@ -96,6 +96,8 @@ def parse_when(text: str, now: datetime | None = None) -> datetime | None:
         if half is None and evening and hour < 12:
             hour += 12
         when = base.replace(hour=hour, minute=minute, second=0)
+        if when <= now and day == "today" and half is None and hour < 12:
+            when += timedelta(hours=12)  # "today at 5" said in the afternoon means 17:00
         return when if when > now else None
 
     clock = _clock(rest)

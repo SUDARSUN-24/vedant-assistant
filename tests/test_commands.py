@@ -40,13 +40,15 @@ NOW = datetime(2026, 11, 16, 14, 0, 0)  # a Monday, 2 pm
         ("tomorrow evening at 7", datetime(2026, 11, 17, 19, 0)),
         ("tonight at 8", datetime(2026, 11, 16, 20, 0)),
         ("At 6 PM.", datetime(2026, 11, 16, 18, 0)),
+        ("today at 5", datetime(2026, 11, 16, 17, 0)),    # 5 am has passed, so 5 pm, as for "at 5"
+        ("at 5 today", datetime(2026, 11, 16, 17, 0)),
     ],
 )
 def test_parse_when(phrase, expected):
     assert parse_when(phrase, NOW) == expected
 
 
-@pytest.mark.parametrize("phrase", ["", "soon", "at the cafe", "at 25:00", "at 13pm", "in zero minutes", "today", "today at 9am"])
+@pytest.mark.parametrize("phrase", ["", "soon", "at the cafe", "at 25:00", "at 13pm", "in zero minutes", "today", "today at 9am", "today at 1"])
 def test_parse_when_rejects_what_it_does_not_understand(phrase):
     assert parse_when(phrase, NOW) is None
 

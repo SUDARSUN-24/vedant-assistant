@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from actions.registry import ActionError, ActionRegistry, ActionSpec, Param
+from core.settings import read_config_text
 
 DEFAULT_APPS: dict[str, str] = {
     "notepad": "notepad.exe",
@@ -50,7 +51,7 @@ def load_allowlist(path: Path) -> tuple[dict[str, str], list[str]]:
             return dict(DEFAULT_APPS), [f"Could not write the default app allowlist to {path}: {exc}"]
         return dict(DEFAULT_APPS), []
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(read_config_text(path))
         if not isinstance(raw, dict):
             raise ValueError("top level must be a JSON object of name: executable")
     except (OSError, ValueError) as exc:

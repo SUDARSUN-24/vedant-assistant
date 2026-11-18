@@ -172,6 +172,10 @@ class Assistant(QObject):
         self.speak_replies = enabled
         if not enabled:
             self.voice.stop_speaking()
+            # A reply that was queued but not yet audible is dropped without a
+            # speech_started/finished pair, so nothing else would end the wait for it.
+            if not self._busy and self._state in (sig.THINKING, sig.SPEAKING):
+                self._set_state(sig.IDLE)
 
     def _on_heard(self, text: str) -> None:
         self._set_busy(False)

@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, Signal
 
 from core.workers import run_async
 from voice.stt import SpeechError, SpeechToText
-from voice.tts import Speaker
+from voice.tts import Speaker, speakable
 
 
 class VoiceIO(QObject):
@@ -89,7 +89,9 @@ class VoiceIO(QObject):
     # --- speaking ------------------------------------------------------------------
 
     def speak(self, text: str) -> bool:
-        if self._speaker is None or not self.tts_ready:
+        """Queue `text` for speech. False means nothing will be said, so no speech_started
+        or speech_finished will follow (no speaker, or the text is only symbols)."""
+        if self._speaker is None or not self.tts_ready or not speakable(text):
             return False
         self._speaker.speak(text)
         return True

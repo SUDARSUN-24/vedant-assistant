@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 APP_NAME = "VEDANT"
-APP_VERSION = "1.0"
+APP_VERSION = "1.0.1"
 
 DEFAULTS: dict[str, Any] = {
     "user_name": "",
@@ -35,6 +35,19 @@ def app_root() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
+
+
+def read_config_text(path: Path) -> str:
+    """Text of a small hand-edited file (settings.json, apps.json, .env).
+
+    Windows editors and shells do not agree on an encoding: Notepad may add a UTF-8 BOM, and
+    Windows PowerShell 5.1's `>` and `Out-File` write UTF-16. Both are accepted here.
+    Raises OSError or ValueError (UnicodeDecodeError is a ValueError).
+    """
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    return raw.decode("utf-8-sig")
 
 
 def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -118,7 +131,7 @@ class Settings:
         default = DEFAULTS[section][key] if section else DEFAULTS[key]
         try:
             return max(minimum, int(source.get(key)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # OverflowError: 1e999 in the JSON
             return int(default)
 
     @property
@@ -139,7 +152,7 @@ def load_settings(root: Path | None = None) -> Settings:
             settings.warnings.append(f"Could not write default settings to {path}: {exc}")
         return settings
     try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+        loaded = json.loads(read_config_text(path))
         if not isinstance(loaded, dict):
             raise ValueError("top level must be a JSON object")
     except (OSError, ValueError) as exc:
@@ -149,12 +162,17 @@ def load_settings(root: Path | None = None) -> Settings:
     return settings
 
 
-def load_env(path: Path | None = None) -> None:
-    """Minimal .env reader: KEY=VALUE lines. Real environment variables win."""
+def load_env(path: Path | None = None) -> list[str]:
+    """Minimal .env reader: KEY=VALUE lines. Real environment variables win.
+    Returns warnings for the chat; an unreadable file must not stop the app from starting."""
     path = path or app_root() / ".env"
     if not path.is_file():
-        return
-    for raw in path.read_text(encoding="utf-8").splitlines():
+        return []
+    try:
+        text = read_config_text(path)
+    except (OSError, ValueError) as exc:
+        return [f"The .env file could not be read ({exc}). Save it as plain UTF-8 text."]
+    for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -162,3 +180,4 @@ def load_env(path: Path | None = None) -> None:
         key, value = key.strip(), value.strip().strip("'\"")
         if key and value and key not in os.environ:
             os.environ[key] = value
+    return []

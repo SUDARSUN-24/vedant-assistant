@@ -37,8 +37,9 @@ def _flac_encoder() -> str:
 
 def run_selftest() -> int:
     """Returns 0 when every required part works. Optional parts are reported, not counted."""
-    load_env()
+    env_warnings = load_env()
     settings = load_settings()
+    settings.warnings[:0] = env_warnings
     lines = [f"{APP_NAME} {APP_VERSION} self-test", f"root: {settings.root}"]
     failures = 0
 

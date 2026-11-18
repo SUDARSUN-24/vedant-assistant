@@ -3,6 +3,7 @@ Uses a real Qt event loop (offscreen) with a scripted provider and no voice hard
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -19,8 +20,10 @@ from core.assistant import Assistant  # noqa: E402
 from core.settings import Settings  # noqa: E402
 from core.signals import AppSignals  # noqa: E402
 from core.voice_io import VoiceIO  # noqa: E402
+from core.workers import run_async  # noqa: E402
 from memory.db import connect  # noqa: E402
 from memory.store import Store  # noqa: E402
+from voice.tts import Speaker  # noqa: E402
 
 
 class Scripted(AIProvider):
@@ -40,8 +43,9 @@ class Scripted(AIProvider):
 class Rig:
     """An Assistant wired to in-memory parts, recording everything it tells the UI."""
 
-    def __init__(self) -> None:
+    def __init__(self, speaker: Speaker | None = None) -> None:
         self.app = QApplication.instance() or QApplication([])
+        self.speaker = speaker
         self.signals = AppSignals()
         self.store = Store(connect(":memory:"))
         self.started: list[str] = []
@@ -50,10 +54,13 @@ class Rig:
         register_apps(registry, self.launcher)
         register_productivity(registry, self.store)
         self.provider = Scripted()
+        self.voice = VoiceIO(None, speaker)
         self.assistant = Assistant(
-            Settings(), self.provider, self.signals, VoiceIO(None, None), self.store, registry,
+            Settings(), self.provider, self.signals, self.voice, self.store, registry,
             is_app=self.launcher.is_allowed,
         )
+        if speaker is not None:
+            self.voice.start()  # the speaker reports ready; voice input stays off
         self.said: list[str] = []
         self.errors: list[str] = []
         self.confirmations: list[str] = []
@@ -142,6 +149,74 @@ def test_declined_ai_action_does_nothing(rig):
     assert rig.said[-1] == "Understood. I did nothing." and not rig.assistant.busy
     rig.assistant.resolve_confirmation(True)     # a stray second answer changes nothing
     assert rig.store.list_memories() == []
+
+
+# --- visualizer state around spoken replies ----------------------------------------------
+
+
+class SilentSpeaker(Speaker):
+    """Reports ready and accepts text, but never starts an utterance: what the real speaker
+    does with text that stop() overtook before it became audible."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.queued: list[str] = []
+
+    def start(self) -> None:
+        self.on_ready(True, "")
+
+    def speak(self, text: str) -> None:
+        self.queued.append(text)
+
+    def stop(self) -> None:
+        self.queued.clear()
+
+    def shutdown(self) -> None:
+        pass
+
+
+@pytest.fixture()
+def spoken_rig():
+    r = Rig(speaker=SilentSpeaker())
+    r.states: list[str] = []
+    r.signals.state_changed.connect(r.states.append)
+    yield r
+    r.store.close()
+
+
+def test_reply_with_nothing_speakable_does_not_leave_the_visualizer_thinking(spoken_rig):
+    spoken_rig.send("hello", "**")
+    assert spoken_rig.said == ["**"] and spoken_rig.speaker.queued == []
+    assert spoken_rig.states == ["thinking", "idle"]
+
+
+def test_switching_voice_off_before_the_audio_starts_returns_to_idle(spoken_rig):
+    spoken_rig.send("hello", "Good evening.")
+    assert spoken_rig.speaker.queued == ["Good evening."]
+    assert spoken_rig.states == ["thinking"]          # waiting for the audio to start
+    spoken_rig.assistant.set_speak_replies(False)     # ...which now never will
+    assert spoken_rig.states == ["thinking", "idle"]
+
+
+# --- background work ---------------------------------------------------------------------
+
+
+def test_background_work_never_blocks_exit_and_reports_on_the_ui_thread(rig):
+    seen: list[tuple[str, bool]] = []
+    main_thread = threading.current_thread()
+
+    def work() -> str:
+        seen.append(("worker", threading.current_thread().daemon))
+        return "done"
+
+    run_async(rig.assistant, work, lambda value: seen.append((value, threading.current_thread() is main_thread)),
+              lambda error: seen.append(("error", False)))
+    deadline = time.monotonic() + 5
+    while len(seen) < 2 and time.monotonic() < deadline:
+        QCoreApplication.processEvents()
+        time.sleep(0.005)
+    # daemon thread: closing the window mid-request ends the process instead of waiting for it
+    assert seen == [("worker", True), ("done", True)]
 
 
 def test_memories_and_actions_reach_the_model(rig):

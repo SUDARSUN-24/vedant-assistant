@@ -48,6 +48,14 @@ def test_database_from_a_newer_app_is_refused():
         migrate(conn)
 
 
+def test_damaged_database_file_is_a_database_error(tmp_path):
+    path = tmp_path / "vedant.db"
+    path.write_bytes(b"this is not a sqlite database, " * 40)
+    with pytest.raises(DatabaseError, match="could not be read"):  # main.py falls back to in-memory on this
+        connect(path)
+    path.unlink()  # the failed attempt must not keep the file locked
+
+
 def test_everything_survives_a_restart(tmp_path):
     path = tmp_path / "vedant.db"
     first = Store(connect(path))

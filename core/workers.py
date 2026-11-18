@@ -1,16 +1,21 @@
-"""Run blocking work in the Qt thread pool and deliver the outcome on the UI thread."""
+"""Run blocking work on a background thread and deliver the outcome on the UI thread."""
 from __future__ import annotations
 
+import threading
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, QThreadPool, Signal, Slot
+from PySide6.QtCore import QObject, Signal, Slot
 
 
 class Task(QObject):
     """One background job.
 
-    `fn` runs on a pool thread. `on_result(value)` or `on_error(exception)` is then called
-    on the thread that created the Task (the UI thread), via a queued signal.
+    `fn` runs on its own daemon thread. `on_result(value)` or `on_error(exception)` is then
+    called on the thread that created the Task (the UI thread), via a queued signal.
+
+    The thread is a daemon on purpose: an AI request can block for minutes, and closing the
+    window must end the process at once rather than wait for it. (QThreadPool waits for its
+    threads at exit, which left an invisible VEDANT running after the window was closed.)
     """
 
     _done = Signal(object, object)  # (result, error)
@@ -29,14 +34,17 @@ class Task(QObject):
         self._done.connect(self._deliver)
 
     def start(self) -> None:
-        QThreadPool.globalInstance().start(self._run)
+        threading.Thread(target=self._run, name="vedant-worker", daemon=True).start()
 
     def _run(self) -> None:
         try:
             result, error = self._fn(), None
         except Exception as exc:  # noqa: BLE001 - every failure must reach the UI, not kill the thread
             result, error = None, exc
-        self._done.emit(result, error)
+        try:
+            self._done.emit(result, error)
+        except RuntimeError:
+            pass  # the app closed while this was running; there is nobody left to tell
 
     @Slot(object, object)
     def _deliver(self, result: Any, error: Exception | None) -> None:

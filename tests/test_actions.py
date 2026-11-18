@@ -163,6 +163,9 @@ def test_load_allowlist(tmp_path):
     apps, warnings = load_allowlist(path)
     assert apps == {} and "invalid" in warnings[0]
 
+    path.write_text(json.dumps({"notepad": "notepad.exe"}), encoding="utf-8-sig")  # saved with a BOM
+    assert load_allowlist(path) == ({"notepad": "notepad.exe"}, [])
+
 
 def test_open_command_is_only_local_for_allowlisted_apps(launcher):
     assert parse_command("open notepad", launcher.is_allowed) == ActionRequest("open_app", {"name": "notepad"})

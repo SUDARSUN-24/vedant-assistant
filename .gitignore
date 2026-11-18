@@ -17,3 +17,6 @@ dist/
 
 # Written by --selftest
 selftest.txt
+
+# Windows folder settings
+desktop.ini
