@@ -538,7 +538,7 @@ ol{text-align:left;color:var(--dim);padding-left:20px;margin:8px 0}code{color:va
 a{color:var(--acc)}
 .warn{color:#fbbf24;font-size:14px;max-width:820px;margin:16px auto 0}
 </style></head><body>
-<h1>J.A.R.V.I.S</h1><div class="top">Connect your phone</div>
+<h1>VEDANT</h1><div class="top">Connect your phone</div>
 <div class="cards">
 <div class="card"><h2>At home</h2><div class="tag">Phone on the same Wi-Fi as this laptop</div>
 <div class="qr">{{QR}}</div>

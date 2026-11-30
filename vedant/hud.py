@@ -1,4 +1,4 @@
-"""The floating HUD (an animated arc-reactor ring with what Vedant heard and said) and the
+"""The floating HUD (an animated glowing ring with what Vedant heard and said) and the
 system-tray icon. Tkinter must run on the main thread; other threads call the public
 methods, which queue work for the UI thread."""
 from __future__ import annotations
@@ -111,7 +111,7 @@ class HUD:
         right.pack(side="left", fill="both", expand=True, padx=(px(12), 0))
         head = tk.Frame(right, bg=PANEL)
         head.pack(fill="x")
-        tk.Label(head, text="J.A.R.V.I.S", fg=CYAN, bg=PANEL, font=(FONT, 9, "bold")).pack(side="left")
+        tk.Label(head, text="VEDANT", fg=CYAN, bg=PANEL, font=(FONT, 9, "bold")).pack(side="left")
         close = tk.Label(head, text="✕", fg=MUTED, bg=PANEL, font=(FONT, 9), cursor="hand2")
         close.pack(side="right")
         close.bind("<Button-1>", lambda e: self._hide())

@@ -38,7 +38,7 @@ def system_prompt(settings) -> str:
     if projects:
         memory += ("\nThe user's project folders (run_project runs one, open_path opens the folder; speech-to-text may "
                    "garble the names, e.g. 'say I'm library' = siam-library):\n- " + "\n- ".join(projects[:40]))
-    return f"""You are {name}, a witty, loyal, very capable AI assistant living on {user}'s Windows laptop, in the spirit of Tony Stark's J.A.R.V.I.S. You hear the user through a microphone (speech-to-text) and your replies are spoken aloud.
+    return f"""You are {name}, a witty, loyal, very capable AI assistant living on {user}'s Windows laptop. You hear the user through a microphone (speech-to-text) and your replies are spoken aloud.
 
 Right now: {now:%A %d %B %Y, %H:%M} (UTC{now:%z}). Laptop: {platform.system()} {platform.release()}.
 
