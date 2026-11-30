@@ -13,7 +13,7 @@ from pathlib import Path
 
 from rapidfuzz import fuzz, process
 
-log = logging.getLogger("jarvis.apps")
+log = logging.getLogger("vedant.apps")
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -239,7 +239,7 @@ def _windows():
     import pygetwindow as gw
 
     return [w for w in gw.getAllWindows()
-            if w.title.strip() and w.title not in ("Program Manager", "Jarvis HUD") and w.visible]
+            if w.title.strip() and w.title not in ("Program Manager", "Vedant HUD") and w.visible]
 
 
 def close_app(name: str) -> str:

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05080d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Jarvis</title>
+<title>Vedant</title>
 <style>
 :root{--bg:#05080d;--card:#0b1520;--card2:#0f1d2b;--line:#14344c;--fg:#e6f6ff;--dim:#8fb3c9;
 --acc:#22d3ee;--acc2:#0e7490;--ok:#34d399;--no:#f87171;--warn:#fbbf24}
@@ -26,7 +26,7 @@ header{display:flex;align-items:center;gap:12px;padding:14px 16px 10px;border-bo
 #feed{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .msg{max-width:85%;padding:9px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
 .you{align-self:flex-end;background:var(--acc2);border-bottom-right-radius:4px}
-.jarvis{align-self:flex-start;background:var(--card2);border:1px solid var(--line);border-bottom-left-radius:4px}
+.vedant{align-self:flex-start;background:var(--card2);border:1px solid var(--line);border-bottom-left-radius:4px}
 .note{align-self:center;color:var(--dim);font-size:13px;text-align:center}
 .meta{display:block;font-size:11px;color:var(--dim);margin-top:3px}
 .you .meta{color:#bae6fd}
@@ -120,11 +120,11 @@ overflow:hidden;text-overflow:ellipsis}
   <div class="head-txt"><div class="title">J.A.R.V.I.S</div><div class="sub" id="sub">Connecting…</div></div>
   <div class="batt" id="batt" aria-live="polite"></div>
 </header>
-<div id="nokey"><b>Not connected yet.</b><br><br>On the laptop, right-click Jarvis and choose
-<b>Connect phone</b> (or say "Hey Jarvis, connect my phone"), then scan the QR code.</div>
+<div id="nokey"><b>Not connected yet.</b><br><br>On the laptop, right-click Vedant and choose
+<b>Connect phone</b> (or say "Hey Vedant, connect my phone"), then scan the QR code.</div>
 <div id="feed"><div class="empty" id="empty">Ask anything, or tap a button below.<br>
 Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “ask Claude …”, “message Mum on LINE …”.<br>
-🌐 Browser shows Jarvis’s own browser: log in to sites there, from anywhere.</div></div>
+🌐 Browser shows Vedant’s own browser: log in to sites there, from anywhere.</div></div>
 <div id="confirm"><b id="cq"></b><code id="cd"></code>
   <div class="row"><button class="yes" id="cyes">Yes</button><button class="nob" id="cno">No</button></div></div>
 <div id="pad">
@@ -134,8 +134,8 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
   <button data-a="vol_up"><span class="i">🔊</span>Vol +</button>
   <button data-a="mute"><span class="i">🔇</span>Mute</button>
   <button id="screenBtn"><span class="i">🖥</span>Control</button>
-  <button data-a="stop_talking" title="Stop talking, or stop the task Jarvis is doing"><span class="i">✋</span>Stop</button>
-  <button id="browserBtn" title="Jarvis's own browser: watch it work, or log in to a site"><span class="i">🌐</span>Browser</button>
+  <button data-a="stop_talking" title="Stop talking, or stop the task Vedant is doing"><span class="i">✋</span>Stop</button>
+  <button id="browserBtn" title="Vedant's own browser: watch it work, or log in to a site"><span class="i">🌐</span>Browser</button>
   <button data-a="lock"><span class="i">🔒</span>Lock</button>
   <button data-a="sleep" data-ask="Put the laptop to sleep? The phone will lose the connection until it wakes."><span class="i">🌙</span>Sleep</button>
 </div>
@@ -145,8 +145,8 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
   <a href="#" id="padToggle">Hide buttons</a>
 </div>
 <form id="f" autocomplete="off">
-  <textarea id="t" placeholder="Message Jarvis…" rows="1" enterkeyhint="send"></textarea>
-  <button class="mic" type="button" id="mic" aria-label="Talk to Jarvis">🎙</button>
+  <textarea id="t" placeholder="Message Vedant…" rows="1" enterkeyhint="send"></textarea>
+  <button class="mic" type="button" id="mic" aria-label="Talk to Vedant">🎙</button>
   <button class="send" type="submit">Send</button>
 </form>
 <div id="shot">
@@ -203,8 +203,8 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
   const openControl = /open=control/.test(location.hash);  // a bookmark straight to Control
   const openBrowser = /open=browser/.test(location.hash);
   const m = location.hash.match(/k=([\w-]+)/);
-  if (m) { store.set('jarvisKey', m[1]); history.replaceState(null, '', location.pathname); }
-  const key = (m && m[1]) || store.get('jarvisKey');
+  if (m) { store.set('vedantKey', m[1]); history.replaceState(null, '', location.pathname); }
+  const key = (m && m[1]) || store.get('vedantKey') || store.get('jarvisKey');  // jarvisKey: before the rename
   let after = 0, failing = 0, lastConfirm = null, busy = false, shotUrl = null, away = false;
   for (const id of ['speak', 'readout']) {
     $(id).checked = store.get('opt_' + id) === '1';
@@ -259,7 +259,7 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
         after = Math.max(after, msg.id);
         if (msg.who === 'you') addMsg('you', msg.text, msg.t + (VIA[msg.via] ? ' · ' + VIA[msg.via] : ''));
         else if (msg.who === 'note') addMsg('note', msg.text);
-        else { addMsg('jarvis', msg.text, msg.t); if (!first) speakHere(msg.text); }
+        else { addMsg('vedant', msg.text, msg.t); if (!first) speakHere(msg.text); }
       }
       first = false;
       away = !!s.remote;  // through Tailscale, maybe on mobile data: lighter pictures
@@ -293,7 +293,7 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
     store.set('lastSeen', JSON.stringify({t: Date.now(), pct: p.pct, plugged: p.plugged}));
     if (!p.plugged && !warnedBattery) {
       warnedBattery = true;
-      addMsg('note', 'The laptop is on battery (' + p.pct + '%). If its lid closes it sleeps and goes offline. Plug it in to keep Jarvis reachable.');
+      addMsg('note', 'The laptop is on battery (' + p.pct + '%). If its lid closes it sleeps and goes offline. Plug it in to keep Vedant reachable.');
     }
     if (p.plugged) warnedBattery = false;
   }
@@ -379,7 +379,7 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
   let refreshTimer = null, dragStart = null, shotErrors = 0;
   const hint = t => { $('hint').textContent = t; };
   const defaultHint = () => src === 'browser' ? hint('Tap · swipe to scroll · ⌨ Type to type. '
-      + 'Log in here yourself: what you type goes straight to the page, Jarvis never sees passwords.') : hint(MODES[modeIdx][0] === 'drag'
+      + 'Log in here yourself: what you type goes straight to the page, Vedant never sees passwords.') : hint(MODES[modeIdx][0] === 'drag'
     ? 'Drag: slide your finger from where to pick up to where to drop'
     : 'Tap to ' + {click: 'click', double: 'double-click', right: 'right-click'}[MODES[modeIdx][0]]
       + ' · swipe to scroll · hold to right-click · two fingers to zoom'
@@ -466,7 +466,7 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
     $('kbIn').type = pw ? 'password' : 'text';
     $('kbIn').placeholder = pw ? 'Password (hidden, goes straight to the page)' : 'Type into the page…';
     if (!$('kb').classList.contains('show')) { $('kb').classList.add('show'); layout(); }
-    hint(pw ? 'Password box: tap the bar below, type, then Type. Jarvis doesn’t keep it.' : 'Tap the bar below to type into that box.');
+    hint(pw ? 'Password box: tap the bar below, type, then Type. Vedant doesn’t keep it.' : 'Tap the bar below to type into that box.');
   }
   function applyInfo(h) {
     if (!h) return;
@@ -651,7 +651,7 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
   function openView(which) {
     src = which; shotErrors = 0;
     $('shot').classList.toggle('br', which === 'browser');
-    $('shotImg').alt = which === 'browser' ? 'Jarvis’s browser' : 'Laptop screen';
+    $('shotImg').alt = which === 'browser' ? 'Vedant’s browser' : 'Laptop screen';
     $('shotImg').removeAttribute('src');
     $('kbIn').type = 'text';
     $('kbIn').placeholder = which === 'browser' ? 'Type into the page…' : 'Type on the laptop…';

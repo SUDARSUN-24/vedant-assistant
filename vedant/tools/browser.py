@@ -1,7 +1,7 @@
-"""Jarvis's own Chrome window, which it drives to do things on websites for the user:
+"""Vedant's own Chrome window, which it drives to do things on websites for the user:
 "add a card to my Trello", "ask Claude what project I should do", "message Tom on WhatsApp".
 
-Jarvis starts a separate Chrome with its own profile (data/browser-profile, so the user's
+Vedant starts a separate Chrome with its own profile (data/browser-profile, so the user's
 normal Chrome is untouched) and a debugging port on 127.0.0.1, then connects to it with
 Playwright. It's an ordinary Chrome window: the user logs in to sites there once and the
 logins stay, and Google sign-in works because it isn't an "automated" browser.
@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 from ..context import ctx
 from ..settings import DATA
 
-log = logging.getLogger("jarvis.browser")
+log = logging.getLogger("vedant.browser")
 
 CDP_PORT = 9223
 PROFILE = DATA / "browser-profile"
@@ -119,9 +119,9 @@ def _cdp_up() -> bool:
 def _launch(url: str = "about:blank") -> None:
     exe = chrome_path()
     if not exe:
-        raise RuntimeError("Google Chrome isn't installed, and Jarvis's browser needs it.")
+        raise RuntimeError("Google Chrome isn't installed, and Vedant's browser needs it.")
     PROFILE.mkdir(parents=True, exist_ok=True)
-    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: outlives Jarvis
+    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: outlives Vedant
     subprocess.Popen([exe, f"--user-data-dir={PROFILE}", f"--remote-debugging-port={CDP_PORT}",
                       "--remote-debugging-address=127.0.0.1", "--no-first-run",
                       "--no-default-browser-check", "--start-maximized", url],
@@ -130,7 +130,7 @@ def _launch(url: str = "about:blank") -> None:
         if _cdp_up():
             return
         time.sleep(0.25)
-    raise RuntimeError("Jarvis's Chrome window didn't start.")
+    raise RuntimeError("Vedant's Chrome window didn't start.")
 
 
 def _connect():
@@ -351,7 +351,7 @@ def describe(obs: dict) -> str:
 
 
 # ------------------------------------------------------------------------ deciding & acting
-SYSTEM = """You are the hands of Jarvis, a personal assistant. You control a real Chrome window that is logged in to the user's own accounts, and you complete the user's task on websites step by step.
+SYSTEM = """You are the hands of Vedant, a personal assistant. You control a real Chrome window that is logged in to the user's own accounts, and you complete the user's task on websites step by step.
 
 Each turn you get the task, your earlier steps with their results, and the current page: URL, tabs, the numbered elements visible on screen, and the visible text. Reply with ONE JSON object only:
 {"thought": "<one short sentence>", "action": "<action>", ...arguments..., "final": false, "confirm": ""}
@@ -781,7 +781,7 @@ def _run(goal: str, start_url: str = "", ai_ok: bool = False) -> str:
 
 # ---------------------------------------------------------------------------- the tools
 def browser_task(task: str, start_url: str = "") -> str:
-    """Do a task on a website for the user in Jarvis's own Chrome window, which stays logged in
+    """Do a task on a website for the user in Vedant's own Chrome window, which stays logged in
     to their accounts. Use it for anything that needs several clicks or typing on a site:
     "add a card 'Buy milk' to my To Do list on Trello", "check my Gmail for the flight email",
     "find the cheapest iPhone 16 on Shopee", "fill in this form", "post this on X".
@@ -799,7 +799,7 @@ def browser_task(task: str, start_url: str = "") -> str:
 
 def ask_ai(prompt: str, service: str = "claude") -> str:
     """Ask another AI chatbot (Claude, ChatGPT, Gemini, Perplexity, Copilot, DeepSeek, Grok,
-    Mistral) in Jarvis's browser, using the user's own account there, and get its answer back.
+    Mistral) in Vedant's browser, using the user's own account there, and get its answer back.
     Use when the user says "ask Claude ...", "open ChatGPT and type ...", "send this to Gemini".
 
     Args:
@@ -853,8 +853,8 @@ def send_message(person: str, message: str, app: str = "whatsapp") -> str:
     return _run(goal, start)
 
 
-def open_jarvis_browser(url: str = "") -> str:
-    """Open Jarvis's own Chrome window (optionally at a website) so the user can log in to a
+def open_vedant_browser(url: str = "") -> str:
+    """Open Vedant's own Chrome window (optionally at a website) so the user can log in to a
     site once: Trello, Claude, ChatGPT, WhatsApp Web (scan its QR), Discord, Instagram...
     Logins stay for later tasks. Also use it when the user wants to see that window.
 

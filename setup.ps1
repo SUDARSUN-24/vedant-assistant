@@ -1,4 +1,4 @@
-# Jarvis setup: installs everything, saves your free Gemini key, and runs a self-check.
+# Vedant setup: installs everything, saves your free Gemini key, and runs a self-check.
 # Run it from this folder:   powershell -ExecutionPolicy Bypass -File .\setup.ps1
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -26,18 +26,18 @@ if (-not $hasKey -or (Read-Host "A Gemini key is already saved. Replace it? (y/N
     }
 }
 
-if ((Read-Host "Start Jarvis automatically when Windows starts? (y/N)") -eq "y") {
+if ((Read-Host "Start Vedant automatically when Windows starts? (y/N)") -eq "y") {
     $startup = [Environment]::GetFolderPath("Startup")
     $ws = New-Object -ComObject WScript.Shell
-    $lnk = $ws.CreateShortcut((Join-Path $startup "Jarvis.lnk"))
+    $lnk = $ws.CreateShortcut((Join-Path $startup "Vedant.lnk"))
     $lnk.TargetPath = (Join-Path $PSScriptRoot ".venv\Scripts\pythonw.exe")
-    $lnk.Arguments = "-m jarvis"
+    $lnk.Arguments = "-m vedant"
     $lnk.WorkingDirectory = $PSScriptRoot
-    $lnk.Description = "Jarvis voice assistant"
+    $lnk.Description = "Vedant voice assistant"
     $lnk.Save()
     Write-Host "Added to Startup. Remove it any time from: $startup" -ForegroundColor Green
 }
 
 Write-Host "`nRunning the self-check..." -ForegroundColor Cyan
-.\.venv\Scripts\python -m jarvis --check
-Write-Host "`nStart Jarvis by double-clicking Start-Jarvis.bat" -ForegroundColor Green
+.\.venv\Scripts\python -m vedant --check
+Write-Host "`nStart Vedant by double-clicking Start-Vedant.bat" -ForegroundColor Green

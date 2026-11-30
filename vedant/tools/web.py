@@ -9,7 +9,7 @@ import webbrowser
 
 from ..context import ctx
 
-log = logging.getLogger("jarvis.web")
+log = logging.getLogger("vedant.web")
 
 # Command names Windows registers under "App Paths", so `start <name> <url>` works.
 BROWSERS = {

@@ -1,4 +1,4 @@
-"""`python -m jarvis --check`: tests each part and prints PASS / FAIL with a fix."""
+"""`python -m vedant --check`: tests each part and prints PASS / FAIL with a fix."""
 from __future__ import annotations
 
 import time
@@ -39,7 +39,7 @@ def run_check(settings) -> int:
     from .context import ctx
     from .voice import Voice
 
-    print("Jarvis self-check\n")
+    print("Vedant self-check\n")
     ctx.settings = settings
     state: dict = {}
 
@@ -80,7 +80,7 @@ def run_check(settings) -> int:
     @step("Voice (text to speech)")
     def tts():
         v = Voice(settings.voice, settings.speech_rate)
-        pcm = v.synthesize("Hey Jarvis. Open Chrome and search for the weather in Bangkok.")
+        pcm = v.synthesize("Hey Vedant. Open Chrome and search for the weather in Bangkok.")
         state["pcm"] = pcm
         return f"{settings.voice}, {pcm.size / 24000:.1f}s of audio"
 
@@ -98,21 +98,14 @@ def run_check(settings) -> int:
     def wake():
         if "pcm" not in state:
             raise RuntimeError("skipped: needs the voice step")
-        import openwakeword
-        from openwakeword.model import Model
-        from openwakeword.utils import download_models
+        from .audio import WakeSpotter
 
-        if settings.wake_word in openwakeword.MODELS:
-            download_models(model_names=[settings.wake_word])
-        m = Model(wakeword_models=[settings.wake_word], inference_framework="onnx")
-        audio = (to_16k(state["pcm"]) * 32767).astype(np.int16)
-        audio = np.concatenate([np.zeros(16000, np.int16), audio])
-        best = 0.0
-        for i in range(0, audio.size - 1280, 1280):
-            best = max(best, max(m.predict(audio[i:i + 1280]).values()))
-        if best < settings.wake_threshold:
-            raise RuntimeError(f"score {best:.2f} is under the {settings.wake_threshold} threshold")
-        return f"'{settings.wake_word}' score {best:.2f} (threshold {settings.wake_threshold})"
+        spotter = WakeSpotter(settings.get("wake_model", "base.en"), settings.get("wake_threads", 4))
+        audio = to_16k(state["pcm"])[: 16000 * 3]  # "Hey Vedant. Open Chrome..."
+        found, heard = spotter.heard_name(audio)
+        if not found:
+            raise RuntimeError(f"didn't hear the name, heard {heard!r}")
+        return f"heard 'Vedant' with Whisper {spotter.model_name}: {heard!r}"
 
     @step("Apps and games")
     def apps():

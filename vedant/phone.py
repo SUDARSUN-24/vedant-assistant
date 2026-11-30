@@ -1,4 +1,4 @@
-"""Control Jarvis from a phone: on the same Wi-Fi, or from anywhere through Tailscale.
+"""Control Vedant from a phone: on the same Wi-Fi, or from anywhere through Tailscale.
 
 A small web server on the laptop serves a mobile page. The phone is paired by scanning a QR
 code that carries a secret key; every API call must send that key. Yes/no questions for
@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .settings import DATA
 
-log = logging.getLogger("jarvis.phone")
+log = logging.getLogger("vedant.phone")
 
 TOKEN_FILE = DATA / "phone_token.txt"
 PAGE_FILE = Path(__file__).with_name("phone_page.html")
@@ -92,7 +92,7 @@ _https_cache = {"t": 0.0, "host": None}
 
 def tailscale_https_host(max_age: float = 60) -> str | None:
     """This laptop's https name (e.g. laptop.tailXXXX.ts.net) when `tailscale serve` is
-    passing https to Jarvis, else None. HTTPS lets the phone page use the phone's mic."""
+    passing https to Vedant, else None. HTTPS lets the phone page use the phone's mic."""
     import subprocess
 
     now = time.time()
@@ -148,10 +148,10 @@ class _Server(ThreadingHTTPServer):
 
 
 class PhoneLink:
-    """Shared state between Jarvis and the phone page: the chat feed, status, pending yes/no."""
+    """Shared state between Vedant and the phone page: the chat feed, status, pending yes/no."""
 
     def __init__(self, port: int = 8765, actions: dict | None = None, on_ask=None,
-                 token_file: Path = TOKEN_FILE, name: str = "Jarvis", on_voice=None, browser_view=None):
+                 token_file: Path = TOKEN_FILE, name: str = "Vedant", on_voice=None, browser_view=None):
         self.port = port
         self.actions = actions or {}  # name -> callable, for the quick buttons
         self.on_ask = on_ask or (lambda text, speak: None)
@@ -169,7 +169,7 @@ class PhoneLink:
         self.last_seen = 0.0
         self.remote_enabled = True  # tap/scroll/type on the laptop from the phone's screen view
         self.touched = 0.0  # when the phone last used remote touch
-        self._browser = browser_view  # Jarvis's Chrome tab on the phone (made when first used)
+        self._browser = browser_view  # Vedant's Chrome tab on the phone (made when first used)
 
     @property
     def browser(self):
@@ -283,7 +283,7 @@ class PhoneLink:
 
 class _Handler(BaseHTTPRequestHandler):
     link: PhoneLink
-    server_version = "Jarvis"
+    server_version = "Vedant"
     sys_version = ""
 
     def log_message(self, fmt, *args):  # keep keys and noise out of the log
@@ -378,7 +378,7 @@ class _Handler(BaseHTTPRequestHandler):
                 jpg, meta = self.link.browser.frame(side, quality)
             except Exception as e:
                 log.warning("browser view failed: %s", str(e)[:160])
-                return self._json({"error": f"Couldn't show Jarvis's browser: {str(e).splitlines()[0][:120]}"}, 500)
+                return self._json({"error": f"Couldn't show Vedant's browser: {str(e).splitlines()[0][:120]}"}, 500)
             info = base64.b64encode(json.dumps(meta, ensure_ascii=False).encode()).decode()
             return self._send(200, jpg, "image/jpeg", {"X-Info": info})
         self._json({"error": "not found"}, 404)
@@ -451,7 +451,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._json({"error": "not found"}, 404)
 
     def _browser_post(self, what: str, body: dict):
-        """Using Jarvis's own Chrome tab from the phone (see browserview.py)."""
+        """Using Vedant's own Chrome tab from the phone (see browserview.py)."""
         if not self.link.remote_enabled:
             return self._json({"error": "remote touch is switched off"}, 403)
         bv = self.link.browser
@@ -550,7 +550,7 @@ a{color:var(--acc)}
 {{AWAY}}
 </div>
 <p class="warn">These links control your laptop. Don't share them or the QR codes. To cancel old
-links, delete data\\phone_token.txt and restart Jarvis. If the phone can't connect at home, check
+links, delete data\\phone_token.txt and restart Vedant. If the phone can't connect at home, check
 {{IP}} is reachable on your Wi-Fi. Nothing works while the laptop is asleep. On the charger it stays awake, even with the lid shut.</p>
 </body></html>"""
 
@@ -558,7 +558,7 @@ AWAY_ON = """<div class="card"><h2>Anywhere</h2><div class="tag">4G, school, any
 <div class="qr">{{QR}}</div>
 <ol><li>Open the <b>Tailscale</b> app on your phone and make sure it's <b>Connected</b>.</li>
 <li>Scan the code and open the link. It works at home too.</li>
-<li>Add it to your Home screen as well (e.g. "Jarvis anywhere").</li></ol>
+<li>Add it to your Home screen as well (e.g. "Vedant anywhere").</li></ol>
 <details><summary style="color:var(--dim);cursor:pointer">Show the link</summary><code>{{URL}}</code></details>
 </div>"""
 
@@ -566,7 +566,7 @@ AWAY_HTTPS = """<div class="card"><h2>Anywhere</h2><div class="tag">4G, school, 
 <div class="qr">{{QR}}</div>
 <ol><li>Open the <b>Tailscale</b> app on your phone and make sure it's <b>Connected</b>.</li>
 <li>Scan the code and open the link. It works at home too, and the mic button works here.</li>
-<li>Add it to your Home screen (e.g. "Jarvis"). It replaces older Anywhere links.</li></ol>
+<li>Add it to your Home screen (e.g. "Vedant"). It replaces older Anywhere links.</li></ol>
 <details><summary style="color:var(--dim);cursor:pointer">Show the link</summary><code>{{URL}}</code></details>
 </div>"""
 
@@ -574,6 +574,6 @@ AWAY_OFF ="""<div class="card"><h2>Anywhere</h2><div class="tag">4G, school, any
 <ol><li>On this laptop, open <b>Tailscale</b> (system tray) and <b>Log in</b>.</li>
 <li>On your phone, install <b>Tailscale</b> from the Play Store or App Store and log in with the
 <b>same account</b>.</li>
-<li>Reopen this page (right-click Jarvis &rarr; Connect phone) and a second QR code appears here.</li></ol>
+<li>Reopen this page (right-click Vedant &rarr; Connect phone) and a second QR code appears here.</li></ol>
 <p class="tag">Tailscale is free for personal use and only links your own devices: nothing is
 opened to the internet.</p></div>"""

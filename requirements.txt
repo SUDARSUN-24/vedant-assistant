@@ -1,6 +1,6 @@
 google-genai>=1.30
 faster-whisper>=1.1
-openwakeword==0.6.0
+openwakeword==0.6.0  # only its Silero voice detector; the wake word is Whisper (audio.py)
 onnxruntime>=1.18
 sounddevice>=0.4.6
 numpy>=1.26
@@ -22,4 +22,4 @@ ddgs>=9.0
 winotify>=1.1
 pytest>=8.0
 qrcode>=8.0  # QR code for connecting the phone
-playwright==1.55.0  # drives Jarvis's own Chrome window (uses the installed Chrome, no browser download)
+playwright==1.55.0  # drives Vedant's own Chrome window (uses the installed Chrome, no browser download)

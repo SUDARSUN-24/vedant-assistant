@@ -1,7 +1,7 @@
 """Remote touch from the phone: the phone sends positions as fractions (0-1) of the screen
 picture it shows, and these turn them into real mouse and keyboard actions on the laptop.
 
-Unlike Jarvis's own click/type tools these don't ask "are you sure?": the person on the
+Unlike Vedant's own click/type tools these don't ask "are you sure?": the person on the
 phone is doing it themselves, like any remote-desktop app. Every action is logged.
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import time
 
-log = logging.getLogger("jarvis.remote")
+log = logging.getLogger("vedant.remote")
 
 ACTIONS = ("click", "double", "right", "move", "scroll", "drag", "swipe")
 WHEEL_PER_PX = 1.2  # browsers scroll about 100 px for one 120-unit wheel notch

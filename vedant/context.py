@@ -8,14 +8,14 @@ import logging
 import threading
 from typing import Callable
 
-log = logging.getLogger("jarvis")
+log = logging.getLogger("vedant")
 
 
 class Context:
     def __init__(self):
         self.settings = None
         self.genai_client = None  # google.genai.Client
-        self.gemini = None  # jarvis.gemini.Gemini: the model chain, shared by the brain and tools
+        self.gemini = None  # vedant.gemini.Gemini: the model chain, shared by the brain and tools
         self.say: Callable[[str], None] = lambda text: None
         self.status: Callable[[str], None] = lambda text: None  # short HUD line
         self.confirm: Callable[[str, str], bool] = lambda question, detail="": False

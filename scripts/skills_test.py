@@ -1,4 +1,4 @@
-"""Skills test: sends real requests to Jarvis's brain (Gemini + tools) and shows which tools it
+"""Skills test: sends real requests to Vedant's brain (Gemini + tools) and shows which tools it
 used, what it answered, and how long it took. Nothing risky is actually done: every yes/no
 question gets the scripted answer, and the delete test uses a throwaway file.
 
@@ -16,12 +16,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from jarvis.brain import Brain  # noqa: E402
-from jarvis.context import ctx  # noqa: E402
-from jarvis.main import make_client  # noqa: E402
-from jarvis.settings import load_settings  # noqa: E402
+from vedant.brain import Brain  # noqa: E402
+from vedant.context import ctx  # noqa: E402
+from vedant.main import make_client  # noqa: E402
+from vedant.settings import load_settings  # noqa: E402
 
-TMP = Path(tempfile.gettempdir()) / "jarvis_skills_test"
+TMP = Path(tempfile.gettempdir()) / "vedant_skills_test"
 TMP.mkdir(exist_ok=True)
 JUNK = TMP / "old_setup_installer.exe"
 
@@ -40,7 +40,7 @@ CASES = [
     ("delete-yes", f"ok now delete {JUNK} for real", True, {"delete_files"}),
     ("app-missing", "open photoshop", None, {"open_app"}),
     ("memory", "remember that my favourite game genre is horror", None, {"remember"}),
-    ("garbled", "jarvis open crome and serch weather bangkok", None, {"open_website"}),
+    ("garbled", "vedant open crome and serch weather bangkok", None, {"open_website"}),
 ]
 
 
@@ -78,10 +78,10 @@ def main(only: list[str]):
         passed += ok
         print(f"\n{'PASS' if ok else 'FAIL'} [{name}] {secs:.1f}s  you: {text}")
         print(f"    tools: {', '.join(used) or '-'}" + (f"   asked: {asked}" if asked else ""))
-        print(f"    jarvis: {reply}")
+        print(f"    vedant: {reply}")
     print(f"\n{passed}/{ran} skills passed.")
     if not only or "memory" in only:  # don't leave the test fact behind
-        from jarvis.tools.memory import forget
+        from vedant.tools.memory import forget
 
         forget("favourite game genre is horror")
 

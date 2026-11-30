@@ -17,7 +17,7 @@ WMO = {
 
 
 def _get(url: str) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": "jarvis-assistant"})
+    req = urllib.request.Request(url, headers={"User-Agent": "vedant-assistant"})
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read().decode("utf-8"))
 

@@ -10,7 +10,7 @@ import threading
 import numpy as np
 import sounddevice as sd
 
-log = logging.getLogger("jarvis.voice")
+log = logging.getLogger("vedant.voice")
 
 SAMPLE_RATE = 24000
 

@@ -1,4 +1,4 @@
-"""Every tool Jarvis can use. Gemini reads each function's signature and docstring.
+"""Every tool Vedant can use. Gemini reads each function's signature and docstring.
 
 To add a tool: write a function with type hints and a docstring in one of these
 modules, then add it to ALL_TOOLS below.
@@ -10,13 +10,13 @@ import traceback
 
 from . import apps, browser, desktop, files, memory, projects, reminders, screen, system, weather, web
 
-log = logging.getLogger("jarvis.tools")
+log = logging.getLogger("vedant.tools")
 
 ALL_TOOLS = [
     # web
     web.open_website, web.search_web, weather.get_weather, projects.run_project,
     # doing things for the user: websites, other AIs, messages, desktop apps
-    browser.browser_task, browser.ask_ai, browser.send_message, browser.open_jarvis_browser,
+    browser.browser_task, browser.ask_ai, browser.send_message, browser.open_vedant_browser,
     desktop.desktop_task,
     # apps, games, windows
     apps.open_app, apps.list_apps, apps.close_app, apps.list_open_windows, apps.switch_to_window,
@@ -45,7 +45,7 @@ def run_tool(name: str, args: dict | None) -> str:
         result = fn(**(args or {}))
     except TypeError as e:
         return f"Error: bad arguments for {name}: {e}"
-    except Exception as e:  # a tool failing must never crash Jarvis
+    except Exception as e:  # a tool failing must never crash Vedant
         log.error("tool %s failed:\n%s", name, traceback.format_exc())
         return f"Error: {name} failed: {e}"
     return result if isinstance(result, str) else str(result)

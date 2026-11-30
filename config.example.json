@@ -4,7 +4,7 @@
   "speech_rate": "+8%",
   "whisper_model": "small",
   "whisper_language": "en",
-  "wake_threshold": 0.5,
+  "wake_model": "base.en",
   "hotkey": "ctrl+alt+j",
   "stop_hotkey": "ctrl+alt+x",
   "follow_up": "question",

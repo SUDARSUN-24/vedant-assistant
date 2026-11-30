@@ -11,7 +11,7 @@ from pathlib import Path
 from .tools import ALL_TOOLS, run_tool
 from .tools.memory import load_notes
 
-log = logging.getLogger("jarvis.brain")
+log = logging.getLogger("vedant.brain")
 
 MAX_STEPS = 10
 
@@ -44,7 +44,7 @@ Right now: {now:%A %d %B %Y, %H:%M} (UTC{now:%z}). Laptop: {platform.system()} {
 
 How to talk:
 - Replies are spoken, so keep them short and natural: usually 1-3 sentences. No markdown, lists, or URLs unless asked. Longer detail is fine when the user asks for an explanation.
-- Understand slang, Gen Z and internet speak, Thai-English mixing, typos and speech-to-text mistakes (for example "jarvis" heard as "service", "open crome"). Work out what they mean. "lowkey", "no cap", "bet", "fr", "ngl", "it's giving", "mid", "rizz", "bussin" and similar are normal. You can be casual back, but stay clear.
+- Understand slang, Gen Z and internet speak, Thai-English mixing, typos and speech-to-text mistakes (for example "Vedant" heard as "the dant" or "Haverdant", "open crome"). Work out what they mean. "lowkey", "no cap", "bet", "fr", "ngl", "it's giving", "mid", "rizz", "bussin" and similar are normal. You can be casual back, but stay clear.
 - If speech-to-text garbled the request and you truly can't tell what they want, ask one short question.
 
 How to act:
@@ -62,7 +62,7 @@ How to act:
 - "Ask Claude / ChatGPT / Gemini ...", "open Claude and type ...": call ask_ai with the user's prompt, then tell them the answer briefly.
 - "Message / text / tell <person> ... on LINE / WhatsApp / Messenger / Instagram / Discord": call send_message with the exact message. If they didn't name the app, ask which one, unless a note says which app they use for that person. If they didn't say what to write, ask.
 - To do something in a desktop app (LINE, Spotify, Settings, a launcher), use desktop_task. For one quick click on screen, click_on / type_text / press_keys are fine.
-- If a tool says the user must log in first, tell them briefly: they can log in from the phone's Browser button (from anywhere) or on the laptop; offer open_jarvis_browser for that site. Never ask for their passwords.
+- If a tool says the user must log in first, tell them briefly: they can log in from the phone's Browser button (from anywhere) or on the laptop; offer open_vedant_browser for that site. Never ask for their passwords.
 - If browser_task, desktop_task or send_message comes back with a question, ask the user, then call it again with the full task plus their answer.
 - Deleting, shutting down, clicking, typing, running commands, and sending or posting in browser/desktop tasks ask the user for confirmation inside the tool. Don't ask them yourself first. If they said no, accept it.
 - Use exact full paths from find_files or list_folder; never invent paths.
@@ -74,7 +74,7 @@ How to act:
 
 
 _REMEMBER = re.compile(
-    r"^\W*(?:hey\W+)?(?:jarvis\W+)?(?:please\W+)?(?:can you\W+)?remember\W+(that\W+)?(.+)$", re.I)
+    r"^\W*(?:hey\W+)?(?:vedant\W+)?(?:please\W+)?(?:can you\W+)?remember\W+(that\W+)?(.+)$", re.I)
 
 
 def remember_request(text: str) -> str | None:
@@ -105,7 +105,7 @@ class Brain:
         self._load()
 
     def _load(self) -> None:
-        """Pick up the conversation where it left off before Jarvis was restarted."""
+        """Pick up the conversation where it left off before Vedant was restarted."""
         import json
 
         from google.genai import types

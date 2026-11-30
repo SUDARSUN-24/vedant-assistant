@@ -234,7 +234,7 @@ def _protected(p: Path) -> str | None:
         if k and rp == k.resolve():
             return f"it's your whole {name.capitalize()} folder"
     if rp == ROOT or ROOT in rp.parents:
-        return "it's part of Jarvis itself"
+        return "it's part of Vedant itself"
     return None
 
 

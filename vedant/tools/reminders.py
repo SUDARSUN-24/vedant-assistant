@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ..settings import DATA
 
-log = logging.getLogger("jarvis.reminders")
+log = logging.getLogger("vedant.reminders")
 
 
 class ReminderStore:
@@ -97,7 +97,7 @@ def parse_when(when: str, now: datetime | None = None) -> datetime:
 
 
 def set_reminder(message: str, when: str, repeat: str = "none") -> str:
-    """Set a reminder or timer. Jarvis says it out loud and shows a notification.
+    """Set a reminder or timer. Vedant says it out loud and shows a notification.
 
     Args:
         message: What to remind about, e.g. "take the pizza out", "call mum".

@@ -1,6 +1,6 @@
-# Jarvis
+# Vedant
 
-A voice assistant for your Windows laptop. Say **"Hey Jarvis"** and talk normally, slang included.
+A voice assistant for your Windows laptop. Say **"Hey Vedant"** and talk normally, slang included.
 It opens browsers, apps and games, answers with live web info, sees your screen and uses the
 mouse and keyboard, finds and cleans up files, sets reminders, and controls sleep, volume and
 brightness.
@@ -12,11 +12,21 @@ the thinking, the web search and the screen reading.
 
 1. `powershell -ExecutionPolicy Bypass -File .\setup.ps1`. This installs everything, asks for
    your free Gemini key from https://aistudio.google.com/apikey, and runs a self-check.
-2. Double-click **Start-Jarvis.bat**. A HUD appears top-right, plus a tray icon.
-3. Say **"Hey Jarvis"**, wait for the beep, then speak. Or press **Ctrl+Alt+J**, or type in the HUD.
+2. Double-click **Start-Vedant.bat**. A HUD appears top-right, plus a tray icon.
+3. Say **"Hey Vedant"**, wait for the beep, then speak. Or press **Ctrl+Alt+J**, or type in the HUD.
 
-**Ctrl+Alt+X** (or saying "Hey Jarvis" while it talks) stops it talking. Right-click the HUD or
+**Ctrl+Alt+X** (or saying "Hey Vedant" while it talks) stops it talking. Right-click the HUD or
 the tray icon to mute the mic or quit. Drag the HUD anywhere and it remembers where you put it.
+
+## Waking it up
+
+Say **"Hey Vedant"** (or just "Vedant") and wait for the beep, or say it all in one breath:
+"Hey Vedant, open Spotify". There's no ready-made wake word model for the name Vedant, so a
+small Whisper model (`base.en`) listens for it, and only while someone is talking, so a quiet
+room costs nothing. It knows the ways Whisper misspells the name ("Vedank", "Haverdant",
+"Haver Daunt"...). Tested with 8 synthetic voices (US, UK, Indian and Thai English): it heard
+the name 28 times out of 28, and 64 everyday sentences and 20 noise clips never woke it. Each
+check takes about half a second.
 
 ## Things to try
 
@@ -44,7 +54,7 @@ the tray icon to mute the mic or quit. Drag the HUD anywhere and it remembers wh
 
 ## Doing things for you (its own browser)
 
-Jarvis has its **own Chrome window** (a separate profile in `data\browser-profile`, so your
+Vedant has its **own Chrome window** (a separate profile in `data\browser-profile`, so your
 normal Chrome is untouched). It reads each page's buttons and text and works step by step.
 
 | Say | What happens |
@@ -53,10 +63,10 @@ normal Chrome is untouched). It reads each page's buttons and text and works ste
 | "open Claude and ask what project I should do" | `ask_ai`: types your prompt on claude.ai, waits, reads the answer back (also ChatGPT, Gemini, Perplexity, Copilot, DeepSeek, Grok, Mistral) |
 | "message Mum on WhatsApp that I'm home" | `send_message`: WhatsApp Web, Messenger, Instagram, Discord in the browser |
 | "text Ploy on LINE I'll be late" | `send_message` → `desktop_task`: drives the LINE PC app by screen |
-| "open my browser at trello.com/login" | `open_jarvis_browser`, to log in once |
+| "open my browser at trello.com/login" | `open_vedant_browser`, to log in once |
 
-- **Log in once** to each site in Jarvis's window: on the laptop, or from anywhere with the
-  phone's **🌐 Browser** button (below). Logins stay. Jarvis never types passwords, codes or card
+- **Log in once** to each site in Vedant's window: on the laptop, or from anywhere with the
+  phone's **🌐 Browser** button (below). Logins stay. Vedant never types passwords, codes or card
   numbers. You type them yourself. WhatsApp Web: choose "Log in with phone number" and enter
   the code in WhatsApp on your phone, since a phone can't scan its own screen.
 - **When it asks you:** it clicks and types freely while working, but before a final action
@@ -71,7 +81,7 @@ normal Chrome is untouched). It reads each page's buttons and text and works ste
 
 ## Memory
 
-Jarvis remembers the conversation: the last 20 exchanges are saved in `data\history.json`
+Vedant remembers the conversation: the last 20 exchanges are saved in `data\history.json`
 and picked up again after a restart. Every exchange is also kept in
 `data\conversations.jsonl`, so you can ask "what was that game you recommended yesterday?".
 "New conversation" starts fresh, but old chats stay searchable. Delete those two files to
@@ -81,12 +91,12 @@ wipe them. Facts you tell it ("remember I like horror games") go in `data\memory
 
 Right-click the HUD (or the tray icon) and choose **Connect phone…**, or say "connect my
 phone". Scan the QR code with your phone on the **same Wi-Fi**, then use "Add to Home screen".
-From the phone you can chat with Jarvis, answer its yes/no questions, see the laptop screen,
+From the phone you can chat with Vedant, answer its yes/no questions, see the laptop screen,
 and use buttons for play/pause, volume, lock and sleep. Phone requests are answered on the
 phone. Tick "Speak on laptop" to hear them out loud as well.
 
 - The QR link holds a secret key. Anyone with it on your Wi-Fi can control the laptop, so
-  don't share it. To cancel old links, delete `data\phone_token.txt` and restart Jarvis.
+  don't share it. To cancel old links, delete `data\phone_token.txt` and restart Vedant.
 - Windows only lets the phone in on a network marked **Private**. Keep public Wi-Fi (cafés,
   campus) marked Public, so nobody there can reach it.
 - Turn it off with `"phone_enabled": false` in `config.json`.
@@ -95,27 +105,27 @@ phone. Tick "Speak on laptop" to hear them out loud as well.
 laptop through [Tailscale](https://tailscale.com), a free private network that links only your own
 signed-in devices. Nothing is opened to the internet. Install Tailscale on the laptop and the
 phone and sign in to the same account on both. The pairing page then shows a second QR code,
-**Anywhere**, which works at home too. The firewall rule "Jarvis phone link (Tailscale devices
+**Anywhere**, which works at home too. The firewall rule "Vedant phone link (Tailscale devices
 only)" lets in port 8765 from Tailscale addresses (100.64.0.0/10) only. Away from home the
 screen view sends smaller, slower pictures to save mobile data (about 0.5-1 MB a minute with
 Live on).
 
-**Secure link with voice (HTTPS).** `tailscale serve --bg 8765` gives Jarvis an address like
+**Secure link with voice (HTTPS).** `tailscale serve --bg 8765` gives Vedant an address like
 `https://laptop-xxxx.tailXXXX.ts.net/` (still only your own Tailscale devices). The pairing page's
 Anywhere QR uses it when it's on. On https the phone page's **🎙 button** works: tap, talk, tap
 ■, and the laptop's Whisper turns it into words. Requests through this proxy never count as the
 laptop itself (the pairing page refuses them). To turn it off: `tailscale serve --https=443 off`.
 
 **Staying reachable.** With the lid shut on the charger the laptop stays on (Windows lid setting
-"Do nothing" when plugged in), and while Jarvis runs on the charger it tells Windows not to sleep
+"Do nothing" when plugged in), and while Vedant runs on the charger it tells Windows not to sleep
 (`"stay_awake_on_charger"`). On battery it sleeps as normal, so the phone shows the laptop's
 battery (🔌 / 🔋) at the top, warns you when it's unplugged, and posts a note at 20%. If the
 laptop can't be reached, the phone says whether it was last seen on battery (probably asleep).
-Jarvis also **starts when you sign in to Windows** (a shortcut in your Startup folder), so a
+Vedant also **starts when you sign in to Windows** (a shortcut in your Startup folder), so a
 Windows-update restart doesn't cut you off once you're signed in. Turn that off with
 `"start_with_windows": false`.
 
-**🌐 Browser (Jarvis's own browser on your phone).** Shows just Jarvis's Chrome tab, laid out for
+**🌐 Browser (Vedant's own browser on your phone).** Shows just Vedant's Chrome tab, laid out for
 your phone's screen (sharp, big enough to tap), instead of the whole laptop screen. Use it to
 watch a task as it happens, or to **log in to a site from anywhere**: tap the email box, type in
 the bar that appears, tap the password box (the bar hides what you type), then tap Log in. It
@@ -134,7 +144,7 @@ Forward, Reload), **Windows** ("All" shows every window to tap one, Alt+Tab, Des
 close window) and **Keys** (Type, Enter, Backspace, Esc, Space). Turn the phone sideways and the
 buttons move to the side so the screen picture is bigger. Taps work right away, with no
 "are you sure?", just like any remote-desktop app, and each one is written to
-`data\jarvis.log`. Turn remote touch off with `"phone_remote_touch": false`. To open
+`data\vedant.log`. Turn remote touch off with `"phone_remote_touch": false`. To open
 straight into Control, bookmark the link with `&open=control` added after the key.
 
 ## Safety
@@ -161,29 +171,29 @@ Copy `config.example.json` to `config.json` and change what you like:
 - `whisper_language`: `en` by default (twice as fast, and it stops Thai-accented English being
   written out in Thai). Use `th` to talk to it in Thai, or `null` to auto-detect.
 - `models`: the Gemini models to try, in order (see "Free Gemini limits" below).
-- `wake_threshold`: raise it (0.6-0.7) if it wakes by itself, lower it (0.35) if it misses you.
-- `follow_up`: `question` keeps listening after Jarvis asks you something; `always` or `never`.
+- `wake_model`: the Whisper model that listens for "Vedant". `base.en` (default) is the most accurate; `tiny.en` is twice as fast but misses more.
+- `follow_up`: `question` keeps listening after Vedant asks you something; `always` or `never`.
 - `custom_apps`: names and paths for apps that aren't installed normally.
 - `my_sites`: your own websites, e.g. `{"portfolio": "https://..."}`, so "open my portfolio" opens the site.
-- `project_folders`: folders whose project names Jarvis learns (it hears them better and can run them).
+- `project_folders`: folders whose project names Vedant learns (it hears them better and can run them).
 - `extra_hotwords`: extra words it should expect to hear: names, places, jargon.
-- `start_with_windows`: `true` (default) keeps a Jarvis shortcut in your Startup folder.
+- `start_with_windows`: `true` (default) keeps a Vedant shortcut in your Startup folder.
 
 ## Checking and improving
 
 ```powershell
-.\.venv\Scripts\python -m jarvis --check                 # tests every part, PASS/FAIL
+.\.venv\Scripts\python -m vedant --check                 # tests every part, PASS/FAIL
 .\.venv\Scripts\python -m pytest                         # automated tests
 .\.venv\Scripts\python scripts\hearing_test.py           # hearing score: accents, slang, noise
 .\.venv\Scripts\python scripts\hearing_test.py --record  # hearing score for YOUR voice
-.\.venv\Scripts\python -m jarvis --text "what's my battery?"   # one typed request, no voice
+.\.venv\Scripts\python -m vedant --text "what's my battery?"   # one typed request, no voice
 ```
 
-Everything Jarvis hears, the tools it uses and any errors are written to `data\jarvis.log`.
+Everything Vedant hears, the tools it uses and any errors are written to `data\vedant.log`.
 Check it when something goes wrong.
 
-Add a skill: write a function with type hints and a docstring in `jarvis/tools/`, then add it
-to `ALL_TOOLS` in `jarvis/tools/__init__.py`. Gemini works out when to use it from the docstring.
+Add a skill: write a function with type hints and a docstring in `vedant/tools/`, then add it
+to `ALL_TOOLS` in `vedant/tools/__init__.py`. Gemini works out when to use it from the docstring.
 
 ## Instant commands (no internet, no quota)
 
@@ -194,12 +204,12 @@ These are recognised and done immediately on the laptop, without asking Gemini:
 
 ## Free Gemini limits
 
-Some free models allow only 20 requests a day, and one request can need 2-3 calls when Jarvis
+Some free models allow only 20 requests a day, and one request can need 2-3 calls when Vedant
 uses tools. So `models` lists 8 models, each with its own free quota. When one runs out,
-Jarvis rests it until the quota resets (midnight Pacific, 3 pm in Bangkok) and uses the next.
+Vedant rests it until the quota resets (midnight Pacific, 3 pm in Bangkok) and uses the next.
 Resting models are remembered in `data\gemini_rest.json`, so a restart doesn't spend calls
 finding out again.
-`python -m jarvis --check` shows which models are ready. Only `gemini-2.5-flash` gets free
+`python -m vedant --check` shows which models are ready. Only `gemini-2.5-flash` gets free
 Google Search, so it's kept for searches; when it's used up, searches go to DuckDuckGo.
 
 ## Limits
@@ -209,3 +219,8 @@ Google Search, so it's kept for searches; when it's used up, searches go to Duck
 - On battery, Windows slows the CPU, so hearing takes ~3-4 s instead of ~1-2 s. Plug in for speed.
 - Screen clicking is good but not perfect on crowded pages. It moves the mouse to the spot first
   and asks before clicking.
+
+## Version 1
+
+This repo used to hold Vedant 1, a PySide6 desktop app (Ollama/Gemini, SQLite memory,
+174 tests). It's still in the history: `git checkout v1`.

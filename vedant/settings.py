@@ -13,7 +13,7 @@ DATA = ROOT / "data"
 CONFIG_FILE = ROOT / "config.json"
 
 DEFAULTS: dict = {
-    "assistant_name": "Jarvis",
+    "assistant_name": "Vedant",
     "user_name": "",
     # Tried in order; each model has its own free daily quota (some only 20 requests a day),
     # so a long chain lasts all day. Measured 2026-11-29 with a tool call: 3-flash-preview
@@ -24,9 +24,10 @@ DEFAULTS: dict = {
                "gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite",
                "gemini-4-hydrogen", "gemini-2.5-flash"],
     "search_model": "gemini-2.5-flash",
-    "wake_word": "hey_jarvis",
-    "wake_threshold": 0.5,
-    "barge_in_threshold": 0.75,
+    # Say "Hey Vedant" (or just "Vedant"). A small Whisper model listens for the name while
+    # someone is talking; base.en heard it best in testing (see audio.py).
+    "wake_model": "base.en",
+    "wake_threads": 4,
     "hotkey": "ctrl+alt+j",
     "stop_hotkey": "ctrl+alt+x",
     "whisper_model": "small",
@@ -44,8 +45,8 @@ DEFAULTS: dict = {
     # "send" = the final step of a browser or desktop task: sending a message, posting, buying,
     # deleting. The steps before it (clicking around, typing a draft) don't ask.
     "confirm": {"delete": True, "power": True, "input": True, "commands": True, "send": True},
-    "stay_awake_on_charger": True,  # keep the laptop awake while Jarvis runs and it's plugged in
-    "start_with_windows": True,  # a Startup-folder shortcut, so Jarvis is back after a restart
+    "stay_awake_on_charger": True,  # keep the laptop awake while Vedant runs and it's plugged in
+    "start_with_windows": True,  # a Startup-folder shortcut, so Vedant is back after a restart
     "search_folders": [
         "~/Desktop", "~/Documents", "~/Downloads", "~/Pictures", "~/Videos", "~/Music",
         "C:/Projects",
@@ -54,7 +55,7 @@ DEFAULTS: dict = {
     "my_sites": {},  # name -> URL of your own websites, e.g. {"portfolio": "https://..."}
     "project_folders": ["C:/Projects"],  # project names here are taught to speech recognition
     "extra_hotwords": [],  # more words it should expect to hear (names, places, jargon)
-    "phone_enabled": True,  # control Jarvis from a phone on the same Wi-Fi
+    "phone_enabled": True,  # control Vedant from a phone on the same Wi-Fi
     "phone_port": 8765,
     "phone_remote_touch": True,  # tap, scroll and type on the laptop from the phone's screen view
     "hud_position": None,  # [x, y]; None = top-right corner

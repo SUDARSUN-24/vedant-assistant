@@ -9,7 +9,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-log = logging.getLogger("jarvis.gemini")
+log = logging.getLogger("vedant.gemini")
 
 # Gemini 3 models refuse tool calls without a "thought signature". Calls made by another
 # model (after a switch) don't have one; Google documents this value to skip the check.

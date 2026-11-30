@@ -16,7 +16,7 @@ def _ps(command: str, timeout: int = 60) -> subprocess.CompletedProcess:
 
 
 def _later(seconds: float, fn) -> None:
-    """Run fn after Jarvis has finished saying its reply."""
+    """Run fn after Vedant has finished saying its reply."""
     threading.Timer(seconds, fn).start()
 
 
@@ -184,8 +184,8 @@ def read_clipboard() -> str:
 
 
 def connect_phone() -> str:
-    """Show the QR code that connects the user's phone to Jarvis, so they can chat with
-    Jarvis and control the laptop from the phone's browser, at home on the same Wi-Fi or from
+    """Show the QR code that connects the user's phone to Vedant, so they can chat with
+    Vedant and control the laptop from the phone's browser, at home on the same Wi-Fi or from
     anywhere through Tailscale."""
     fn = getattr(ctx, "open_phone_pairing", None)
-    return fn() if fn else "The phone link only works while Jarvis is running normally."
+    return fn() if fn else "The phone link only works while Vedant is running normally."

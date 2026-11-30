@@ -1,4 +1,4 @@
-"""Start Jarvis when you sign in to Windows, so the phone link survives a restart (Windows
+"""Start Vedant when you sign in to Windows, so the phone link survives a restart (Windows
 updates restart laptops on their own). A shortcut in your Startup folder; the setting
 "start_with_windows": false removes it again."""
 from __future__ import annotations
@@ -11,12 +11,12 @@ from pathlib import Path
 
 from .settings import ROOT
 
-log = logging.getLogger("jarvis.startup")
+log = logging.getLogger("vedant.startup")
 
 
 def shortcut_path() -> Path:
     return (Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
-            / "Startup" / "Jarvis.lnk")
+            / "Startup" / "Vedant.lnk")
 
 
 def pythonw() -> Path:
@@ -30,6 +30,10 @@ def pythonw() -> Path:
 def sync(enabled: bool, link: Path | None = None) -> str:
     """Make the Startup shortcut match the setting. Returns what happened."""
     link = link or shortcut_path()
+    old = link.with_name("Jarvis.lnk")  # this assistant's name before 2026-11-30
+    if old.exists():
+        old.unlink()
+        log.info("removed the old Jarvis start-with-Windows shortcut")
     if not enabled:
         if link.exists():
             link.unlink()
@@ -42,8 +46,8 @@ def sync(enabled: bool, link: Path | None = None) -> str:
         return "no startup folder"
     ps = (
         "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:JLINK); "
-        "$s.TargetPath = $env:JEXE; $s.Arguments = '-m jarvis'; $s.WorkingDirectory = $env:JDIR; "
-        "$s.Description = 'Jarvis voice assistant'; $s.Save()"
+        "$s.TargetPath = $env:JEXE; $s.Arguments = '-m vedant'; $s.WorkingDirectory = $env:JDIR; "
+        "$s.Description = 'Vedant voice assistant'; $s.Save()"
     )
     env = dict(os.environ, JLINK=str(link), JEXE=str(pythonw()), JDIR=str(ROOT))
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env,

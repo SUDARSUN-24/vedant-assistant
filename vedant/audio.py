@@ -1,4 +1,4 @@
-"""Listening: always-on 'Hey Jarvis' wake word, recording until you stop talking, and
+"""Listening: always-on 'Hey Vedant' wake word, recording until you stop talking, and
 local Whisper speech-to-text. Audio never leaves the laptop at this stage."""
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import Callable
 import numpy as np
 import sounddevice as sd
 
-log = logging.getLogger("jarvis.audio")
+log = logging.getLogger("vedant.audio")
 
 RATE = 16000
 FRAME = 1280  # 80 ms, the chunk size openWakeWord expects
@@ -31,34 +31,80 @@ class CaptureRequest:
     callback: Callable[[str], None]
     beep: bool = True
     keep_audio: bool = False  # after a wake word: keep what was said straight after it
-    preroll: list = field(default_factory=list)  # audio from just before (holds "Hey Jarvis")
+    preroll: list = field(default_factory=list)  # audio from just before (holds "Hey Vedant")
     done: threading.Event = field(default_factory=threading.Event)
 
 
-WAKE_NAME = re.compile(r"\b(jarvis|jarvi|jarvas|jervis|javis|jarvez|jarviz|charvis|garvis)\b", re.I)
+# The name, the ways Whisper writes it. Measured 2026-11-30 on 8 synthetic voices (US, UK,
+# Indian, Thai English): "Vedant", "Vedank", "Vadant", "Bedant", "Vidhant", and "Hey Vedant"
+# run together or split wrong: "Haverdant", "Hevedant", "He-va-dant", "Haver Daunt", "the Daunt".
+_NAME_WORD = re.compile(r"^(v|b|w)[eiya]{1,2}d+h?(a|aa|u|au)n+(t|th|k|d)?a?$")
+_JOINED = re.compile(r"^h[aey]{1,2}(ve|va|ver|vi|v)r?d(a|aa|au)u?n+(t|th|k|d)?$")
+_SPLIT_HEAD = re.compile(r"^h[aey]{1,2}(ve|va|ver|vi)r?$")
+_SPLIT_TAIL = re.compile(r"^d(a|aa|au)u?n+(t|th|k)?$")
+_GREETINGS = {"hey", "hi", "hello", "ok", "okay", "yo", "oi"}
+# Just the end of the name ("Hey the Daunt", "The Daunt"): only after one of these, or first.
+_TAIL_AFTER = {"the", "a", "da", "de", "he", "hey", "ve", "va", "ok", "okay", "yo", "hi"}
 # Words Whisper should expect: the name, slang, and apps people name a lot.
-HOTWORDS = ("Jarvis, lowkey, highkey, no cap, fr, ngl, bussin, rizz, mid, bet, sus, slay, vibe, "
+HOTWORDS = ("Vedant, lowkey, highkey, no cap, fr, ngl, bussin, rizz, mid, bet, sus, slay, vibe, "
             "bro, lofi, YouTube, Spotify, Discord, VS Code, Valorant")
 MIN_SPEECH = 0.45  # seconds; shorter blips before a pause don't count as a request
-_LEADING_WAKE = re.compile(r"^\W*((hey|hi|ok|okay|yo)\W+)?(jarvis|javis|jervis|jarvi)\b\W*", re.I)
+
+
+def _words(text: str) -> list[re.Match]:
+    return list(re.finditer(r"[A-Za-z]+(?:-[A-Za-z]+)*", text))
+
+
+def _name_at(words: list[re.Match], i: int) -> int | None:
+    """If the name starts at words[i], the character position where it ends."""
+    w = words[i].group().lower().replace("-", "")
+    if _NAME_WORD.match(w) or _JOINED.match(w):
+        return words[i].end()
+    if i + 1 < len(words) and _SPLIT_HEAD.match(w) \
+            and _SPLIT_TAIL.match(words[i + 1].group().lower().replace("-", "")):
+        return words[i + 1].end()
+    if _SPLIT_TAIL.match(w) and w.endswith(("t", "th")) \
+            and (i == 0 or words[i - 1].group().lower() in _TAIL_AFTER):
+        return words[i].end()
+    return None
+
+
+def find_name(text: str) -> int | None:
+    """Where the last mention of the name ends in the text, or None if it isn't there."""
+    words, end = _words(text), None
+    for i in range(len(words)):
+        end = _name_at(words, i) or end
+    return end
+
+
+def has_name(text: str) -> bool:
+    return find_name(text) is not None
+
+
+def _tidy(rest: str) -> str:
+    rest = re.sub(r"^(?:['’]s\b)?[\s,.!?;:\-]*", "", rest).strip()
+    if len(re.sub(r"\W", "", rest)) < 2:
+        return ""
+    return rest[:1].upper() + rest[1:]
 
 
 def strip_wake(text: str) -> str:
-    """'Hey Jarvis, open Spotify' -> 'open Spotify'; 'Hey Jarvis.' -> ''."""
-    out = _LEADING_WAKE.sub("", text, count=1).strip()
-    return out[:1].upper() + out[1:] if out else ""
+    """'Hey Vedant, open Spotify' -> 'Open Spotify'; 'Hey Vedant.' -> ''. The name only counts
+    at the start (after an optional 'hey')."""
+    words = _words(text)
+    start = 1 if words and words[0].group().lower() in _GREETINGS else 0
+    end = _name_at(words, start) if start < len(words) else None
+    if end is None:
+        out = text.strip()
+        return out[:1].upper() + out[1:]
+    return _tidy(text[end:])
 
 
 def after_wake(text: str) -> str:
-    """Keep only what was said after the last 'Jarvis': 'how are you Jarvis, open my resume'
+    """Keep only what was said after the last 'Vedant': 'how are you Vedant, open my resume'
     -> 'Open my resume'. Without the name in it, just tidy the start."""
-    hits = list(WAKE_NAME.finditer(text))
-    if not hits:
-        return strip_wake(text)
-    out = text[hits[-1].end():].lstrip(" ,.!?;:-'’s").strip()
-    if len(re.sub(r"\W", "", out)) < 2:
-        return ""
-    return out[:1].upper() + out[1:]
+    end = find_name(text)
+    return strip_wake(text) if end is None else _tidy(text[end:])
 
 
 def build_hotwords(settings) -> str:
@@ -80,7 +126,15 @@ SPEECH_ON = 0.5   # voice-detector probability that counts as talking
 SPEECH_OFF = 0.35  # below this counts as a pause
 
 
-VERIFY_FLOOR = 0.15  # wake scores between this and the threshold get a second opinion
+# Wake word: there's no ready-made "Hey Vedant" model, so a small Whisper model listens for the
+# name, but only while someone is talking (the voice detector decides), so a quiet room costs
+# nothing. base.en measured 2026-11-30: 27/28 wake phrases, 0/64 everyday sentences and 0/20
+# noise clips woke it, ~0.7 s per check on 4 threads (tiny.en: 0.3 s but missed 5/28).
+WAKE_PAUSE = 0.32  # seconds of quiet that end a phrase: check it now
+WAKE_EVERY = 1.6  # while someone keeps talking, check again after this much more speech
+WAKE_OVERLAP = 1.0  # each check re-hears this much of the previous one, so the name isn't cut
+WAKE_MIN_WINDOW = 2.0  # a check hears at least this much (when there is that much)
+WAKE_MAX_PHRASE = 20.0  # longer talk (TV, a call) keeps only the last few seconds
 
 
 class Transcriber:
@@ -118,19 +172,45 @@ class Transcriber:
             return ""
         return text
 
-    def quick(self, audio: np.ndarray) -> str:
-        """Fast, rough transcription of a short clip (for checking the wake word)."""
+
+
+class WakeSpotter:
+    """Hears the name in a short clip with a small, fast English Whisper model."""
+
+    def __init__(self, model_name: str = "base.en", threads: int = 4):
+        self.model_name, self.threads = model_name, threads
+        self._model = None
+
+    def load(self):
+        if self._model is None:
+            from faster_whisper import WhisperModel
+
+            try:
+                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8",
+                                           cpu_threads=self.threads, local_files_only=True)
+            except Exception:
+                log.info("downloading Whisper %s once for the wake word (~150 MB)", self.model_name)
+                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8",
+                                           cpu_threads=self.threads)
+        return self._model
+
+    def hear(self, audio: np.ndarray) -> str:
         if audio.dtype == np.int16:
             audio = audio.astype(np.float32) / 32768.0
-        segments, _ = self.load().transcribe(audio, beam_size=1, vad_filter=False, language=self.language,
-                                             condition_on_previous_text=False, hotwords="Jarvis")
-        return " ".join(s.text for s in segments)
+        segments, _ = self.load().transcribe(
+            audio, language="en", beam_size=1, vad_filter=False, condition_on_previous_text=False,
+            hotwords="Vedant", without_timestamps=True)
+        return " ".join(s.text for s in segments if s.no_speech_prob < 0.6).strip()
+
+    def heard_name(self, audio: np.ndarray) -> tuple[bool, str]:
+        text = self.hear(audio)
+        return has_name(text), text
 
 
 class Listener:
     """Owns the microphone. Runs on its own thread.
 
-    on_wake(): called when 'Hey Jarvis' is heard (before recording starts).
+    on_wake(): called when 'Hey Vedant' is heard (before recording starts).
     on_text(text): called with what was said after the wake word or hotkey.
     """
 
@@ -149,27 +229,19 @@ class Listener:
         self._frames: queue.Queue[np.ndarray] = queue.Queue(maxsize=400)
         self._pending: CaptureRequest | None = None
         self._lock = threading.Lock()
-        self._oww = None
+        self._spotter: WakeSpotter | None = None
         self._vad = None  # Silero voice detector: tells talking from noise far better than loudness
         self._levels: deque[float] = deque(maxlen=75)  # recent loudness, for the energy fallback
         self._noise = 150.0
         self._stream = None
         self._last_wake = 0.0
-        self._recent: deque[np.ndarray] = deque(maxlen=25)  # last 2 s, for wake checks
-        self._suspect = 0  # frames left before a borderline wake score is double-checked
-        self._last_verify = 0.0
+        self._lead: deque[np.ndarray] = deque(maxlen=6)  # ~0.5 s before talking starts
+        self._phrase: list[np.ndarray] | None = None  # what's being said right now
+        self._quiet = 0  # frames of quiet since the last speech in the phrase
+        self._checked = 0  # frames of the phrase already checked for the name
 
     # ----- set-up -----
     def load_wake_word(self):
-        import openwakeword
-        from openwakeword.model import Model
-        from openwakeword.utils import download_models
-
-        name = self.s.wake_word
-        if name in openwakeword.MODELS:
-            download_models(model_names=[name])
-        self._oww = Model(wakeword_models=[name], inference_framework="onnx")
-        log.info("wake word ready: %s", name)
         try:
             from openwakeword.vad import VAD
 
@@ -177,6 +249,10 @@ class Listener:
             log.info("voice detector ready")
         except Exception as e:
             log.warning("voice detector unavailable, using loudness instead: %s", e)
+        spotter = WakeSpotter(self.s.get("wake_model", "base.en"), self.s.get("wake_threads", 4))
+        spotter.load()
+        self._spotter = spotter
+        log.info("wake word ready: listening for 'Vedant' with Whisper %s", spotter.model_name)
 
     def start(self):
         self._stream = sd.InputStream(samplerate=RATE, channels=1, dtype="int16",
@@ -220,47 +296,68 @@ class Listener:
             if req:
                 self._capture(req)
                 continue
-            if self.muted or not self.wake_enabled or self._oww is None:
+            if self.muted or not self.wake_enabled or self._spotter is None:
+                self._reset_wake()
                 continue
             speaking = self.is_speaking()
             if not speaking:  # the quiet moments (20th percentile) = the room's background level
                 self._levels.append(rms)
                 self._noise = float(np.percentile(self._levels, 20))
-            self._recent.append(frame)
-            score = max(self._oww.predict(frame).values(), default=0.0)
-            threshold = self.s.barge_in_threshold if speaking else self.s.wake_threshold
-            fire = score >= threshold
-            if not fire and not speaking:
-                if score >= VERIFY_FLOOR and self._suspect == 0 and time.time() - self._last_verify > 1.5:
-                    self._suspect = 5  # let the word finish (~0.4 s), then check it
-                elif self._suspect:
-                    self._suspect -= 1
-                    if self._suspect == 0:
-                        self._last_verify = time.time()
-                        fire = self._verify()
-            if fire and time.time() - self._last_wake > 1.5:
-                self._last_wake = time.time()
-                self._suspect = 0
-                self._oww.reset()
-                if speaking:
-                    self.on_barge_in()
-                self.on_wake()
-                # Hand over the last 2 s too: if the command came straight after the name
-                # ("Hey Jarvis open my resume"), its first words are already in there.
-                self._capture(CaptureRequest(self.s.start_timeout_seconds, self.on_text,
-                                             keep_audio=True, preroll=list(self._recent)))
-                self._recent.clear()
+            phrase = self._wake_step(frame, self._speech_prob(frame, rms))
+            if phrase is None or time.time() - self._last_wake < 1.5:
+                continue
+            self._last_wake = time.time()
+            if speaking:
+                self.on_barge_in()
+            self.on_wake()
+            # Hand over the phrase too: if the command came straight after the name
+            # ("Hey Vedant open my resume"), its first words are already in there.
+            self._capture(CaptureRequest(self.s.start_timeout_seconds, self.on_text,
+                                         keep_audio=True, preroll=phrase))
 
-    def _verify(self) -> bool:
-        """Second opinion for a borderline wake score: did Whisper hear 'Jarvis'?"""
+    def _reset_wake(self):
+        self._phrase, self._quiet, self._checked = None, 0, 0
+        self._lead.clear()
+
+    def _wake_step(self, frame: np.ndarray, p: float) -> list[np.ndarray] | None:
+        """Feed one frame. Returns the phrase so far when the name was just heard in it."""
+        step = FRAME / RATE
+        if self._phrase is None:
+            self._lead.append(frame)
+            if p >= SPEECH_ON:  # someone started talking
+                self._phrase, self._quiet, self._checked = list(self._lead), 0, 0
+            return None
+        self._phrase.append(frame)
+        self._quiet = self._quiet + 1 if p < SPEECH_OFF else 0
+        n = len(self._phrase)
+        ended = self._quiet * step >= WAKE_PAUSE
+        if ended and (n - self._quiet) * step < 0.3:  # a click or a cough
+            self._reset_wake()
+            return None
+        if not ended and (n - self._checked) * step < WAKE_EVERY:
+            return None
+        if n * step > WAKE_MAX_PHRASE:  # long talk: keep only the last few seconds
+            keep = int(4.0 / step)
+            self._checked = max(0, self._checked - (n - keep))
+            self._phrase = self._phrase[-keep:]
+            n = keep
+        start = max(0, self._checked - int(WAKE_OVERLAP / step))
+        start = min(start, max(0, n - int(WAKE_MIN_WINDOW / step)))
+        phrase = self._phrase
         try:
-            heard = self.stt.quick(np.concatenate(list(self._recent)))
+            found, heard = self._spotter.heard_name(np.concatenate(phrase[start:]))
         except Exception as e:
-            log.debug("wake verify failed: %s", e)
-            return False
-        ok = bool(WAKE_NAME.search(heard))
-        log.info("wake double-check heard %r -> %s", heard.strip(), "wake" if ok else "ignore")
-        return ok
+            log.debug("wake check failed: %s", e)
+            found, heard = False, ""
+        log.debug("wake check heard %r -> %s", heard, "WAKE" if found else "-")
+        self._checked = n
+        if found:
+            log.info("wake word heard in %r", heard)
+            self._reset_wake()
+            return phrase
+        if ended:
+            self._reset_wake()
+        return None
 
     def _capture(self, req: CaptureRequest):
         """Record until a pause in speech, then transcribe and hand over the text."""
@@ -287,13 +384,12 @@ class Listener:
                 text = after_wake(heard) if preroll else strip_wake(heard)
                 if text or not req.keep_audio:
                     break
-                preroll = []  # that was just "Hey Jarvis": now listen for the request itself
+                preroll = []  # that was just "Hey Vedant": now listen for the request itself
                 self.on_state("listening")
         except Exception as e:
             log.error("capture failed: %s", e)
         finally:
-            if self._oww is not None:
-                self._oww.reset()
+            self._reset_wake()
             self._drain()
         log.info("heard: %r", text)
         try:
@@ -349,7 +445,7 @@ class Listener:
             if silence >= self.s.silence_seconds:
                 spoken = len(chunks) * step - silence
                 if spoken < min_speech and total < start_timeout:
-                    # a click or the tail of "Jarvis", not a request: keep waiting
+                    # a click or the tail of "Vedant", not a request: keep waiting
                     started, chunks, silence = False, [], 0.0
                     pre.clear()
                     continue

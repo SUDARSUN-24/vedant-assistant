@@ -1,5 +1,5 @@
 """Hearing test: speaks test phrases in several accents (with and without background noise),
-runs them through Jarvis's speech-to-text, and scores how much it got right.
+runs them through Vedant's speech-to-text, and scores how much it got right.
 
   .venv\\Scripts\\python scripts\\hearing_test.py              # default model
   .venv\\Scripts\\python scripts\\hearing_test.py --model base small
@@ -20,8 +20,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jarvis.audio import Transcriber  # noqa: E402
-from jarvis.voice import Voice  # noqa: E402
+from vedant.audio import Transcriber  # noqa: E402
+from vedant.voice import Voice  # noqa: E402
 
 PHRASES = [
     "open chrome and search for the weather in bangkok",
@@ -38,7 +38,7 @@ PHRASES = [
     "find the pdf i downloaded yesterday",
     "open visual studio code",
     "how much battery do i have left",
-    "yo jarvis what's good",
+    "yo vedant what's good",
     "no cap that was bussin",
     "lowkey i'm kinda bored ngl what should i play",
     "bro open discord fr",

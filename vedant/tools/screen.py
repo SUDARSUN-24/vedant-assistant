@@ -8,7 +8,7 @@ import time
 
 from ..context import ctx
 
-log = logging.getLogger("jarvis.screen")
+log = logging.getLogger("vedant.screen")
 
 MAX_SIDE = 1600
 _last: dict = {}  # the last screenshot's monitor geometry
@@ -52,7 +52,7 @@ def look_at_screen(question: str = "Describe what's on the screen.") -> str:
     """
     image, _ = screenshot()
     prompt = (
-        "This is a screenshot of the user's Windows laptop. Ignore the small 'Jarvis' HUD panel "
+        "This is a screenshot of the user's Windows laptop. Ignore the small 'Vedant' HUD panel "
         "if you see it. Answer precisely, reading any important text exactly. Question: " + question
     )
     return _vision(prompt, image)

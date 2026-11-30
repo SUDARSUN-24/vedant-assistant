@@ -1,6 +1,6 @@
-"""End-to-end listening test without a human: streams synthetic speech into Jarvis's real
+"""End-to-end listening test without a human: streams synthetic speech into Vedant's real
 Listener in real time (as a microphone would), with room noise, and checks that it wakes on
-"Hey Jarvis", stops recording when you stop talking, and transcribes the command.
+"Hey Vedant", stops recording when you stop talking, and transcribes the command.
 
   .venv\\Scripts\\python scripts\\pipeline_test.py
 """
@@ -15,9 +15,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from jarvis.audio import FRAME, Listener, Transcriber  # noqa: E402
-from jarvis.settings import load_settings  # noqa: E402
-from jarvis.voice import Voice  # noqa: E402
+from vedant.audio import FRAME, Listener, Transcriber  # noqa: E402
+from vedant.settings import load_settings  # noqa: E402
+from vedant.voice import Voice  # noqa: E402
 from scripts.hearing_test import add_noise, norm, to_16k, wer  # noqa: E402
 
 CASES = [
@@ -27,10 +27,10 @@ CASES = [
     ("en-US-AriaNeural", "Lowkey I'm bored, what should I play?"),
     ("th-TH-NiwatNeural", "Put my laptop to sleep."),
     ("en-US-GuyNeural", "Bro, open Discord, fr."),
-    ("en-IN-PrabhatNeural", "Hey Jarvis, open Spotify."),  # one breath, no pause after the name
-    ("en-GB-SoniaNeural", "Hey Jarvis, what's the time?"),
+    ("en-IN-PrabhatNeural", "Hey Vedant, open Spotify."),  # one breath, no pause after the name
+    ("en-GB-SoniaNeural", "Hey Vedant, what's the time?"),
 ]
-ONE_BREATH = "Hey Jarvis, "
+ONE_BREATH = "Hey Vedant, "
 
 
 def run():
@@ -47,7 +47,7 @@ def run():
                 cmd = to_16k(v.synthesize(command))
                 command = command[len(ONE_BREATH):]
             else:
-                wake = to_16k(v.synthesize("Hey Jarvis!"))
+                wake = to_16k(v.synthesize("Hey Vedant!"))
                 cmd = to_16k(v.synthesize(command))
         except Exception as e:
             print(f"SKIP     voice {voice} couldn't make audio ({type(e).__name__})")

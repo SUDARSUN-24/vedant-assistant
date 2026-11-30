@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis.context import ctx, parse_yes_no
-from jarvis.settings import DEFAULTS, Settings
+from vedant.context import ctx, parse_yes_no
+from vedant.settings import DEFAULTS, Settings
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +24,7 @@ def test_all_tools_build_gemini_declarations():
     from google import genai
     from google.genai import types
 
-    from jarvis.tools import ALL_TOOLS
+    from vedant.tools import ALL_TOOLS
 
     client = genai.Client(api_key="test-key")
     names = set()
@@ -37,7 +37,7 @@ def test_all_tools_build_gemini_declarations():
 
 
 def test_run_tool_never_raises():
-    from jarvis.tools import run_tool
+    from vedant.tools import run_tool
 
     assert "no tool" in run_tool("nope", {})
     assert "bad arguments" in run_tool("set_volume", {"wrong": 1})
@@ -66,8 +66,8 @@ def fake_response(text=None, call=None):
 
 
 def test_brain_runs_tool_then_answers(tmp_path, monkeypatch):
-    from jarvis import brain as brain_mod
-    from jarvis.tools import memory
+    from vedant import brain as brain_mod
+    from vedant.tools import memory
 
     monkeypatch.setattr(memory, "PATH", tmp_path / "memory.json")
     models = FakeModels([fake_response(call=("remember", {"note": "likes valorant"})),
@@ -88,7 +88,7 @@ def test_brain_runs_tool_then_answers(tmp_path, monkeypatch):
 
 
 def test_brain_sticks_to_fallback_for_rest_of_request():
-    from jarvis.brain import Brain
+    from vedant.brain import Brain
 
     class Overloaded(Exception):
         code = 503
@@ -112,13 +112,13 @@ def test_brain_sticks_to_fallback_for_rest_of_request():
 
 
 def test_brain_without_key_explains():
-    from jarvis.brain import Brain
+    from vedant.brain import Brain
 
     assert "API key" in Brain(ctx.settings, None).ask("hi")
 
 
 def test_system_prompt_has_time_and_slang():
-    from jarvis.brain import system_prompt
+    from vedant.brain import system_prompt
 
     p = system_prompt(ctx.settings)
     assert datetime.now().strftime("%Y") in p and "slang" in p
@@ -136,7 +136,7 @@ def test_parse_yes_no(text, expected):
 
 
 def test_stop_phrases():
-    from jarvis.main import STOP_PHRASES
+    from vedant.main import STOP_PHRASES
 
     assert STOP_PHRASES.match("Stop.") and STOP_PHRASES.match("never mind")
     assert not STOP_PHRASES.match("stop the music on spotify")
@@ -145,7 +145,7 @@ def test_stop_phrases():
 # ---------- apps ----------
 
 def test_match_app():
-    from jarvis.tools.apps import App, match_app
+    from vedant.tools.apps import App, match_app
 
     apps = [App("Google Chrome", "app", "c"), App("Visual Studio Code", "app", "v"),
             App("Spotify", "app", "s"), App("Valorant", "epic", "x"), App("Discord", "app", "d"),
@@ -162,7 +162,7 @@ def test_match_app():
 
 
 def test_parse_acf():
-    from jarvis.tools.apps import parse_acf
+    from vedant.tools.apps import parse_acf
 
     text = '"AppState"\n{\n\t"appid"\t\t"730"\n\t"name"\t\t"Counter-Strike 2"\n}'
     assert parse_acf(text) == ("730", "Counter-Strike 2")
@@ -178,7 +178,7 @@ def make_files(root: Path):
 
 
 def test_find_files(tmp_path):
-    from jarvis.tools.files import find_files
+    from vedant.tools.files import find_files
 
     make_files(tmp_path)
     assert "report final.pdf" in find_files("report", str(tmp_path))
@@ -191,7 +191,7 @@ def test_find_files(tmp_path):
 def test_delete_needs_yes(tmp_path, monkeypatch):
     import send2trash
 
-    from jarvis.tools.files import delete_files
+    from vedant.tools.files import delete_files
 
     make_files(tmp_path)
     trashed = []
@@ -207,7 +207,7 @@ def test_delete_needs_yes(tmp_path, monkeypatch):
 
 
 def test_delete_refuses_protected_and_relative(tmp_path):
-    from jarvis.tools.files import delete_files
+    from vedant.tools.files import delete_files
 
     ctx.confirm = lambda q, d="": pytest.fail("must not even ask")
     assert "refused" in delete_files([r"C:\Windows\System32\drivers"])
@@ -218,7 +218,7 @@ def test_delete_refuses_protected_and_relative(tmp_path):
 
 
 def test_move_never_overwrites(tmp_path):
-    from jarvis.tools.files import move_files
+    from vedant.tools.files import move_files
 
     make_files(tmp_path)
     dest = tmp_path / "dest"
@@ -232,7 +232,7 @@ def test_move_never_overwrites(tmp_path):
 # ---------- reminders ----------
 
 def test_parse_when():
-    from jarvis.tools.reminders import parse_when
+    from vedant.tools.reminders import parse_when
 
     now = datetime(2026, 11, 29, 12, 0)
     assert parse_when("in 10 minutes", now) == now + timedelta(minutes=10)
@@ -243,7 +243,7 @@ def test_parse_when():
 
 
 def test_reminder_store(tmp_path):
-    from jarvis.tools.reminders import ReminderStore
+    from vedant.tools.reminders import ReminderStore
 
     s = ReminderStore(tmp_path / "r.json")
     now = datetime(2026, 11, 29, 12, 0)
@@ -259,7 +259,7 @@ def test_reminder_store(tmp_path):
 
 
 def test_set_reminder_rejects_past(monkeypatch, tmp_path):
-    from jarvis.tools import reminders
+    from vedant.tools import reminders
 
     monkeypatch.setattr(reminders, "STORE", reminders.ReminderStore(tmp_path / "r.json"))
     assert "in the past" in reminders.set_reminder("x", "2020-01-01T10:00:00")
@@ -269,7 +269,7 @@ def test_set_reminder_rejects_past(monkeypatch, tmp_path):
 # ---------- web, screen, voice ----------
 
 def test_to_url():
-    from jarvis.tools.web import to_url
+    from vedant.tools.web import to_url
 
     assert to_url("youtube.com") == "https://youtube.com"
     assert to_url("https://x.com/a?b=1&c=2") == "https://x.com/a?b=1&c=2"
@@ -277,7 +277,7 @@ def test_to_url():
 
 
 def test_parse_point():
-    from jarvis.tools.screen import parse_point
+    from vedant.tools.screen import parse_point
 
     assert parse_point('{"found": true, "point": [500, 250], "label": "OK"}')["point"] == [500, 250]
     assert parse_point('```json\n[{"found": true, "point": [1, 2]}]\n```')["point"] == [1, 2]
@@ -286,32 +286,32 @@ def test_parse_point():
 
 
 def test_normalise_keys():
-    from jarvis.tools.screen import normalise_keys
+    from vedant.tools.screen import normalise_keys
 
     assert normalise_keys("Control + Shift + T") == ["ctrl", "shift", "t"]
     assert normalise_keys("windows+d") == ["win", "d"]
 
 
 def test_clean_for_speech():
-    from jarvis.voice import clean_for_speech
+    from vedant.voice import clean_for_speech
 
     out = clean_for_speech("**Done!** See [the docs](https://x.com) 🚀\n- item one")
     assert out == "Done! See the docs item one"
 
 
 @pytest.mark.parametrize("heard,expected", [
-    ("Hey Jarvis, open Spotify.", "Open Spotify."), ("Hey Jarvis.", ""), ("Jarvis", ""),
-    ("yo jarvis what's good", "What's good"), ("Open Chrome", "Open Chrome"),
-    ("Tell Jarvis's friend hi", "Tell Jarvis's friend hi"),
+    ("Hey Vedant, open Spotify.", "Open Spotify."), ("Hey Vedant.", ""), ("Vedant", ""),
+    ("yo vedant what's good", "What's good"), ("Open Chrome", "Open Chrome"),
+    ("Tell Vedant's friend hi", "Tell Vedant's friend hi"),
 ])
 def test_strip_wake(heard, expected):
-    from jarvis.audio import strip_wake
+    from vedant.audio import strip_wake
 
     assert strip_wake(heard) == expected
 
 
 def test_daily_quota_rests_model_until_reset_and_skips_it_next_time():
-    from jarvis.brain import Brain
+    from vedant.brain import Brain
 
     class Quota(Exception):
         code = 429
@@ -335,7 +335,7 @@ def test_daily_quota_rests_model_until_reset_and_skips_it_next_time():
 def test_next_quota_reset_is_8am_utc():
     from datetime import datetime, timezone
 
-    from jarvis.gemini import next_quota_reset
+    from vedant.gemini import next_quota_reset
 
     before = datetime(2026, 11, 29, 7, 0, tzinfo=timezone.utc)
     after = datetime(2026, 11, 29, 9, 0, tzinfo=timezone.utc)
@@ -346,7 +346,7 @@ def test_next_quota_reset_is_8am_utc():
 def test_calls_from_another_model_get_a_signature():
     from google.genai import types
 
-    from jarvis.gemini import SKIP_SIGNATURE, Gemini
+    from vedant.gemini import SKIP_SIGNATURE, Gemini
 
     c = types.Content(role="model", parts=[types.Part.from_function_call(name="x", args={})])
     Gemini.sign_calls([c])
@@ -356,7 +356,7 @@ def test_calls_from_another_model_get_a_signature():
 def test_watch_screen_announces_when_it_happens(monkeypatch):
     import threading
 
-    from jarvis.tools import screen
+    from vedant.tools import screen
 
     answers = iter(['{"happened": false, "note": "34%"}', '{"happened": true, "note": "Download complete"}'])
     monkeypatch.setattr(screen, "screenshot", lambda: (b"img", {}))
@@ -376,14 +376,14 @@ def test_watch_screen_announces_when_it_happens(monkeypatch):
 
 @pytest.mark.parametrize("text,fact", [
     ("remember that my favourite game genre is horror", "My favourite game genre is horror"),
-    ("Hey Jarvis, remember I'm vegetarian.", "I'm vegetarian"),
+    ("Hey Vedant, remember I'm vegetarian.", "I'm vegetarian"),
     ("please remember my exam is on friday", "My exam is on friday"),
     ("remember to call mum at 6", None),  # that's a reminder
     ("do you remember what I said?", None),
     ("open chrome", None),
 ])
 def test_remember_request(text, fact):
-    from jarvis.brain import remember_request
+    from vedant.brain import remember_request
 
     assert remember_request(text) == fact
 
@@ -392,8 +392,8 @@ def test_remember_request(text, fact):
 
 @pytest.fixture
 def fake_actions(monkeypatch):
-    from jarvis import quick
-    from jarvis.tools import apps
+    from vedant import quick
+    from vedant.tools import apps
 
     did = []
     launched = []
@@ -427,7 +427,7 @@ def fake_actions(monkeypatch):
     ("close discord", ("close", "discord")),
 ])
 def test_quick_actions(fake_actions, said, action):
-    from jarvis.quick import handle
+    from vedant.quick import handle
 
     did, _ = fake_actions
     assert handle(said)
@@ -435,10 +435,10 @@ def test_quick_actions(fake_actions, said, action):
 
 
 def test_quick_open_only_when_sure(fake_actions):
-    from jarvis.quick import handle
+    from vedant.quick import handle
 
     _, launched = fake_actions
-    assert handle("Hey Jarvis, open Spotify please") == "Opening Spotify."
+    assert handle("Hey Vedant, open Spotify please") == "Opening Spotify."
     assert handle("play spotify") == "Opening Spotify."
     for not_simple in ("open youtube", "open chrome and search for cats", "play some lofi",
                        "open my downloads folder", "who won the race last night",
@@ -448,14 +448,14 @@ def test_quick_open_only_when_sure(fake_actions):
 
 
 def test_quick_time_and_weather(fake_actions):
-    from jarvis.quick import handle
+    from vedant.quick import handle
 
     assert handle("what time is it?").startswith("It's ")
     assert handle("what's the weather in bangkok") == "In Bangkok it's 31 degrees and cloudy, feels like 35."
 
 
 def test_quick_reply_skips_gemini_and_is_remembered(fake_actions):
-    from jarvis.brain import Brain
+    from vedant.brain import Brain
 
     class NoCalls:
         def generate_content(self, **kw):
@@ -467,19 +467,19 @@ def test_quick_reply_skips_gemini_and_is_remembered(fake_actions):
 
 
 @pytest.mark.parametrize("heard,expected", [
-    ("How are you Jarvis, open my resume.", "Open my resume."),
-    ("Hey Jarvis open my portfolio", "Open my portfolio"),
-    ("Hey Jarvis.", ""), ("Okay, can he Jarvis?", ""), ("Jarvis's", ""),
+    ("How are you Vedant, open my resume.", "Open my resume."),
+    ("Hey Vedant open my portfolio", "Open my portfolio"),
+    ("Hey Vedant.", ""), ("Okay, can he Vedant?", ""), ("Vedant's", ""),
     ("Open Spotify", "Open Spotify"),
 ])
 def test_after_wake(heard, expected):
-    from jarvis.audio import after_wake
+    from vedant.audio import after_wake
 
     assert after_wake(heard) == expected
 
 
 def test_local_urls_open_directly():
-    from jarvis.tools.web import to_url
+    from vedant.tools.web import to_url
 
     assert to_url("http://localhost:3000") == "http://localhost:3000"
     assert to_url("localhost:5173/admin") == "http://localhost:5173/admin"
@@ -488,7 +488,7 @@ def test_local_urls_open_directly():
 
 
 def test_hotwords_include_project_names(tmp_path):
-    from jarvis.audio import build_hotwords
+    from vedant.audio import build_hotwords
 
     (tmp_path / "siam-library").mkdir()
     (tmp_path / "canteenflow").mkdir()
@@ -497,7 +497,7 @@ def test_hotwords_include_project_names(tmp_path):
 
 
 def test_prompt_knows_sites_and_projects(tmp_path):
-    from jarvis.brain import system_prompt
+    from vedant.brain import system_prompt
 
     (tmp_path / "siam-library").mkdir()
     s = Settings(dict(DEFAULTS, my_sites={"portfolio": "https://me.vercel.app"},
@@ -509,7 +509,7 @@ def test_prompt_knows_sites_and_projects(tmp_path):
 def test_run_project_matches_misheard_names_and_plans_start(tmp_path, monkeypatch):
     import json as _json
 
-    from jarvis.tools import projects
+    from vedant.tools import projects
 
     (tmp_path / "siam-library").mkdir()
     (tmp_path / "siam-library" / "package.json").write_text(
@@ -537,8 +537,8 @@ def test_run_project_matches_misheard_names_and_plans_start(tmp_path, monkeypatc
 # ---------- conversation memory ----------
 
 def test_conversation_survives_restart_and_can_be_recalled(tmp_path, fake_actions):
-    from jarvis.brain import Brain
-    from jarvis.tools import memory
+    from vedant.brain import Brain
+    from vedant.tools import memory
 
     hist, logf = tmp_path / "history.json", tmp_path / "conversations.jsonl"
     b = Brain(ctx.settings, None, history_file=hist, log_file=logf)
@@ -564,7 +564,7 @@ def test_conversation_survives_restart_and_can_be_recalled(tmp_path, fake_action
 
 @pytest.fixture
 def phone(tmp_path):
-    from jarvis.phone import PhoneLink
+    from vedant.phone import PhoneLink
 
     asked = []
     link = PhoneLink(0, actions={"mute": lambda: "Muted."}, token_file=tmp_path / "tok.txt",
@@ -599,7 +599,7 @@ def test_phone_needs_the_key(phone):
     assert asked == []
     code, body = _call(link, "/api/ask", link.token, {"text": "open spotify", "speak": True})
     assert code == 200 and asked == [("open spotify", True)]
-    link.add("jarvis", "Opening Spotify.")
+    link.add("vedant", "Opening Spotify.")
     state = _json.loads(_call(link, "/api/state?after=0", link.token)[1])
     assert state["messages"][-1]["text"] == "Opening Spotify."
     assert _json.loads(_call(link, "/api/action", link.token, {"name": "mute"})[1])["result"] == "Muted."
@@ -609,7 +609,7 @@ def test_phone_needs_the_key(phone):
 def test_phone_knows_tailscale_addresses(phone):
     import json as _json
 
-    from jarvis.phone import is_tailscale
+    from vedant.phone import is_tailscale
 
     assert is_tailscale("100.64.12.34") and is_tailscale("::ffff:100.64.0.9")
     assert not is_tailscale("192.168.1.20") and not is_tailscale("100.128.0.1")
@@ -640,7 +640,7 @@ def test_phone_answers_yes_no(phone):
 
 
 def test_remote_touch_maps_taps_to_real_pixels():
-    from jarvis.remote import to_screen
+    from vedant.remote import to_screen
 
     geo = {"left": 0, "top": 0, "width": 1920, "height": 1200}
     assert to_screen(0.5, 0.5, geo) == (960, 600)
@@ -650,7 +650,7 @@ def test_remote_touch_maps_taps_to_real_pixels():
 
 
 def test_phone_remote_touch_endpoints(phone, monkeypatch):
-    from jarvis import remote
+    from vedant import remote
 
     link, _ = phone
     did = []
@@ -671,7 +671,7 @@ def test_phone_remote_touch_endpoints(phone, monkeypatch):
 
 
 def test_remote_swipe_follows_the_finger():
-    from jarvis.remote import swipe_wheel
+    from vedant.remote import swipe_wheel
 
     geo = {"left": 0, "top": 0, "width": 1920, "height": 1200}
     assert swipe_wheel(0, -0.25, geo) == (-360, 0)  # finger up a quarter: page scrolls down 300 px
@@ -681,7 +681,7 @@ def test_remote_swipe_follows_the_finger():
 
 
 def test_remote_swipe_sends_whole_notches():
-    from jarvis.remote import notches
+    from vedant.remote import notches
 
     assert notches(70, 0, now=100) == (0, 0)  # less than a notch: kept for the next step
     assert notches(70, 0, now=100.1) == (120, 0)  # 140 so far: one notch, 20 carried
@@ -691,9 +691,109 @@ def test_remote_swipe_sends_whole_notches():
 
 
 def test_remote_rejects_bad_input():
-    from jarvis import remote
+    from vedant import remote
 
     with pytest.raises(ValueError):
         remote.pointer("explode", .5, .5)
     with pytest.raises(ValueError):
         remote.press("ctrl+notakey")
+
+
+# ------------------------------------------------------------- the "Hey Vedant" wake word
+@pytest.mark.parametrize("heard", [
+    "Hey Vedant", "Vedant, open Spotify", "Okay Vedank, what's the time?", "Hey Vadant", "Bedant",
+    "hey bedanta", "Vidhant", "Haverdant", "Hevedant", "He-va-dant", "Haver Daunt, Open Spotify", "Hey the Daunt", "The Daunt",
+])
+def test_name_heard(heard):
+    from vedant.audio import has_name
+
+    assert has_name(heard)
+
+
+@pytest.mark.parametrize("heard", [
+    "Heavily done", "I have a dentist", "they have done it", "Have a dance", "we did not",
+    "widen the window", "bed and breakfast", "Have it done", "the vendor", "evident", "the band", "",
+    "a daunting task", "that doesn't daunt me", "Dan and I",
+])
+def test_name_not_heard(heard):
+    from vedant.audio import has_name
+
+    assert not has_name(heard)
+
+
+def test_after_wake_split_name():
+    from vedant.audio import after_wake, strip_wake
+
+    assert after_wake("Haver Daunt, open Spotify.") == "Open Spotify."
+    assert strip_wake("Hevedant, search for cats") == "Search for cats"
+
+
+class _Spotter:
+    """Pretends to be Whisper: 'hears' the name in any clip that holds a loud frame."""
+    model_name = "fake"
+
+    def __init__(self):
+        self.calls = []
+
+    def heard_name(self, audio):
+        self.calls.append(audio.size)
+        found = bool((audio == 9).any())
+        return found, "Hey Vedant" if found else "something else"
+
+
+def _listener():
+    from vedant.audio import Listener, Transcriber
+
+    lst = Listener(ctx.settings, Transcriber(), on_text=lambda t: None)
+    lst._spotter = _Spotter()
+    return lst
+
+
+def _feed(lst, frames):
+    """frames: list of (value, speech probability). Returns the first wake phrase, if any."""
+    import numpy as np
+    from vedant.audio import FRAME
+
+    for value, p in frames:
+        got = lst._wake_step(np.full(FRAME, value, np.int16), p)
+        if got is not None:
+            return got
+    return None
+
+
+def test_wake_checks_only_while_talking():
+    lst = _listener()
+    assert _feed(lst, [(0, 0.0)] * 200) is None  # 16 s of quiet room
+    assert lst._spotter.calls == []
+
+
+def test_wake_on_short_phrase_after_pause():
+    lst = _listener()
+    phrase = _feed(lst, [(0, 0.0)] * 10 + [(9, 0.9)] * 8 + [(1, 0.9)] * 4 + [(0, 0.0)] * 6)
+    assert phrase is not None and len(lst._spotter.calls) == 1
+    assert len(phrase) >= 12  # the lead-in and the whole phrase go on to the recorder
+
+
+def test_wake_mid_sentence_and_long_talk_is_bounded():
+    lst = _listener()
+    # 30 s of talking without the name: checked every ~1.6 s, each clip a few seconds at most
+    assert _feed(lst, [(1, 0.9)] * 375) is None
+    assert 15 <= len(lst._spotter.calls) <= 20
+    assert max(lst._spotter.calls) <= 1280 * 75
+    # then the name, still mid-sentence: heard without waiting for a pause
+    assert _feed(lst, [(9, 0.9)] * 6 + [(1, 0.9)] * 20) is not None
+
+
+def test_wake_ignores_clicks():
+    lst = _listener()
+    assert _feed(lst, [(9, 0.9)] * 2 + [(0, 0.0)] * 10) is None  # 0.16 s blip
+    assert lst._spotter.calls == []
+
+
+def test_old_jarvis_startup_shortcut_removed(tmp_path):
+    from vedant import startup
+
+    old = tmp_path / "Jarvis.lnk"
+    old.write_text("x")
+    startup.sync(False, tmp_path / "Vedant.lnk")
+    assert not old.exists()

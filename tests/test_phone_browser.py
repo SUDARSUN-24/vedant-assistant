@@ -1,4 +1,4 @@
-"""The phone's Browser view (Jarvis's own Chrome tab on the phone), batched browser steps,
+"""The phone's Browser view (Vedant's own Chrome tab on the phone), batched browser steps,
 remembering used-up Gemini models, and starting with Windows."""
 import base64
 import json
@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.context import ctx
-from jarvis.tools import browser
+from vedant.context import ctx
+from vedant.tools import browser
 
 from test_agents import _ref_in, _script, chrome, page  # noqa: F401  (pytest fixtures)
 
@@ -73,7 +73,7 @@ def test_no_after_batch_means_nothing_sent(page):  # noqa: F811
 
 # -------------------------------------------------------- remembering used-up models
 def test_resting_models_are_remembered_across_restarts(tmp_path):
-    from jarvis.gemini import Gemini
+    from vedant.gemini import Gemini
 
     f = tmp_path / "rest.json"
     s = {"models": ["a", "b"]}
@@ -88,9 +88,9 @@ def test_resting_models_are_remembered_across_restarts(tmp_path):
 
 # ------------------------------------------------------------------- start with Windows
 def test_start_with_windows_shortcut(tmp_path):
-    from jarvis import startup
+    from vedant import startup
 
-    link = tmp_path / "Jarvis.lnk"
+    link = tmp_path / "Vedant.lnk"
     assert startup.sync(False, link) == "off"
     assert startup.sync(True, link) == "added" and link.exists()
     assert startup.sync(True, link) == "on"
@@ -124,7 +124,7 @@ def cdp_chrome():
 
 @pytest.fixture
 def view(cdp_chrome):
-    from jarvis.browserview import BrowserView
+    from vedant.browserview import BrowserView
 
     def no_launch():
         raise AssertionError("shouldn't launch")
@@ -220,7 +220,7 @@ class FakeView:
 
 @pytest.fixture
 def link(tmp_path):
-    from jarvis.phone import PhoneLink
+    from vedant.phone import PhoneLink
 
     fake = FakeView()
     lk = PhoneLink(0, token_file=tmp_path / "tok.txt", browser_view=fake)
@@ -272,7 +272,7 @@ def test_browser_view_needs_the_key_and_remote_touch(link):
 
 
 def test_state_reports_the_battery(link):
-    from jarvis import phone
+    from vedant import phone
 
     lk, _ = link
     state = json.loads(_call(lk, "/api/state")[1])

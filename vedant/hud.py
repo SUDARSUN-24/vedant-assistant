@@ -1,4 +1,4 @@
-"""The floating HUD (an animated arc-reactor ring with what Jarvis heard and said) and the
+"""The floating HUD (an animated arc-reactor ring with what Vedant heard and said) and the
 system-tray icon. Tkinter must run on the main thread; other threads call the public
 methods, which queue work for the UI thread."""
 from __future__ import annotations
@@ -23,7 +23,7 @@ FONT = "Segoe UI"
 
 STATE_LOOK = {  # state -> (color, label)
     "loading": (MUTED, "Starting up"),
-    "idle": (CYAN, "Say “Hey Jarvis”"),
+    "idle": (CYAN, "Say “Hey Vedant”"),
     "listening": (CYAN, "Listening"),
     "transcribing": (CYAN, "Got it"),
     "thinking": (AMBER, "Thinking"),
@@ -90,7 +90,7 @@ class HUD:
         except Exception:
             pass
         r = self.root = tk.Tk()
-        r.title("Jarvis HUD")
+        r.title("Vedant HUD")
         r.overrideredirect(True)
         r.attributes("-topmost", True)
         r.attributes("-alpha", 0.95)
@@ -173,7 +173,7 @@ class HUD:
         self.menu.add_command(label="Connect phone…", command=self._phone)
         self.menu.add_command(label="Hide (tray icon brings it back)", command=self._hide)
         self.menu.add_separator()
-        self.menu.add_command(label="Quit Jarvis", command=self.quit)
+        self.menu.add_command(label="Quit Vedant", command=self.quit)
 
         r.update_idletasks()
         pos = self.s.get("hud_position")
@@ -363,9 +363,9 @@ class HUD:
             pystray.MenuItem("Listen now", lambda: self.on_listen()),
             pystray.MenuItem("Mute / unmute mic", lambda: self.post(self._toggle_mute)),
             pystray.MenuItem("Connect phone…", lambda: self._phone()),
-            pystray.MenuItem("Quit Jarvis", lambda: self.post(self.quit)),
+            pystray.MenuItem("Quit Vedant", lambda: self.post(self.quit)),
         )
-        self._tray = pystray.Icon("jarvis", img, "Jarvis", menu)
+        self._tray = pystray.Icon("vedant", img, "Vedant", menu)
         self._tray.run_detached()
 
     def quit(self):

@@ -9,8 +9,8 @@ import urllib.request
 
 import pytest
 
-from jarvis.context import ctx
-from jarvis.tools import browser, desktop
+from vedant.context import ctx
+from vedant.tools import browser, desktop
 
 
 # ------------------------------------------------------------------ the yes/no rules
@@ -274,7 +274,7 @@ def test_desktop_task_runs_and_asks_before_sending():
 # ----------------------------------------------------- phone: https proxy and voice
 @pytest.fixture
 def phone(tmp_path):
-    from jarvis.phone import PhoneLink
+    from vedant.phone import PhoneLink
 
     heard = []
 

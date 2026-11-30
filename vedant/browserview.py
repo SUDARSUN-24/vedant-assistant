@@ -1,9 +1,9 @@
-"""The phone's Browser view: Jarvis's own Chrome tab, seen and used from the phone.
+"""The phone's Browser view: Vedant's own Chrome tab, seen and used from the phone.
 
 It talks to Chrome's DevTools port over its own connection (not Playwright's), so it keeps
 working while a browser task is running, it never moves the laptop's mouse, and it works with
 the Chrome window behind other windows. This is how you log in to Trello, Claude or WhatsApp
-from your phone when you're away: you type the password yourself, Jarvis never does.
+from your phone when you're away: you type the password yourself, Vedant never does.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import time
 import urllib.parse
 import urllib.request
 
-log = logging.getLogger("jarvis.browserview")
+log = logging.getLogger("vedant.browserview")
 
 KEYS = {  # name -> (key, code, Windows virtual key code, text)
     "enter": ("Enter", "Enter", 13, "\r"), "backspace": ("Backspace", "Backspace", 8, ""),
@@ -125,14 +125,14 @@ class BrowserView:
         if self.cdp is not None:
             return self.cdp
         if not self._up():
-            self.launch()  # Jarvis's Chrome wasn't open: start it
+            self.launch()  # Vedant's Chrome wasn't open: start it
         tabs = self.tabs()
         if not tabs:
             self._http("/json/new?about:blank", "PUT")
             tabs = self.tabs()
         tab = next((t for t in tabs if t["id"] == self.target), None) or tabs[0]
         if not tab.get("ws"):
-            raise RuntimeError("Jarvis's browser tab is busy with another debugger.")
+            raise RuntimeError("Vedant's browser tab is busy with another debugger.")
         self.cdp = _Cdp(tab["ws"])
         self.target = tab["id"]
         # Let the page think it has focus, so typing works with the window in the background.

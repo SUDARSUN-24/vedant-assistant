@@ -1,4 +1,4 @@
-"""Things the user asks Jarvis to remember (likes, names, habits), used to personalise advice."""
+"""Things the user asks Vedant to remember (likes, names, habits), used to personalise advice."""
 from __future__ import annotations
 
 import json

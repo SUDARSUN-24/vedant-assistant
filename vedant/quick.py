@@ -10,7 +10,7 @@ from datetime import datetime
 
 from .tools import apps, reminders, system, weather
 
-_FILLER = re.compile(r"\b(please|pls|plz|can you|could you|would you|for me|jarvis|hey|yo|bro|"
+_FILLER = re.compile(r"\b(please|pls|plz|can you|could you|would you|for me|vedant|hey|yo|bro|"
                      r"real quick|right now|now)\b", re.I)
 
 

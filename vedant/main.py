@@ -1,9 +1,9 @@
-"""Starts Jarvis: HUD + tray on the main thread, a listener thread for the mic, a worker
+"""Starts Vedant: HUD + tray on the main thread, a listener thread for the mic, a worker
 thread that sends requests to the brain and speaks the replies.
 
-  python -m jarvis               normal start
-  python -m jarvis --check       test microphone, models, voice and the Gemini key
-  python -m jarvis --text "..."  one request, typed, answer printed (no mic, no HUD)
+  python -m vedant               normal start
+  python -m vedant --check       test microphone, models, voice and the Gemini key
+  python -m vedant --text "..."  one request, typed, answer printed (no mic, no HUD)
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from logging.handlers import RotatingFileHandler
 from .context import ctx, parse_yes_no
 from .settings import DATA, load_settings
 
-log = logging.getLogger("jarvis")
+log = logging.getLogger("vedant")
 
 STOP_PHRASES = re.compile(r"^(stop|cancel|never ?mind|shut up|be quiet|quiet|that's all|thats all|"
                           r"nothing|forget it|nvm)\W*$", re.I)
@@ -36,7 +36,7 @@ TOOL_LABELS = {
     "run_project": "Starting your project",
     "set_reminder": "Setting a reminder", "power": "Power", "remember": "Remembering",
     "browser_task": "Working in my browser", "ask_ai": "Asking the other AI",
-    "send_message": "Getting the message ready", "open_jarvis_browser": "Opening my browser",
+    "send_message": "Getting the message ready", "open_vedant_browser": "Opening my browser",
     "desktop_task": "Working in the app",
 }
 
@@ -46,7 +46,7 @@ def setup_logging(console: bool) -> None:
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s", "%H:%M:%S")
     root = logging.getLogger()
     root.setLevel(logging.INFO)
-    fh = RotatingFileHandler(DATA / "jarvis.log", maxBytes=2_000_000, backupCount=2, encoding="utf-8")
+    fh = RotatingFileHandler(DATA / "vedant.log", maxBytes=2_000_000, backupCount=2, encoding="utf-8")
     fh.setFormatter(fmt)
     root.addHandler(fh)
     if console and sys.stderr:
@@ -64,7 +64,7 @@ def make_client(settings):
 
     # Always the free Gemini Developer API. Newer AI Studio keys ("AQ." format) otherwise get
     # routed to Google Cloud Vertex, which needs billing. v1beta has the "-latest" aliases.
-    # timeout is in ms: without one, a stalled request would freeze Jarvis forever.
+    # timeout is in ms: without one, a stalled request would freeze Vedant forever.
     return genai.Client(api_key=settings.api_key, vertexai=False,
                         http_options={"api_version": "v1beta", "timeout": 30_000})
 
@@ -83,7 +83,7 @@ def friendly_error(e: Exception) -> str:
     return f"Something went wrong: {msg[:120]}"
 
 
-class Jarvis:
+class Vedant:
     def __init__(self, settings):
         from .audio import Listener, Transcriber
         from .brain import Brain
@@ -140,7 +140,7 @@ class Jarvis:
     def _phone_ask(self, text: str, speak: bool):
         if STOP_PHRASES.match(text.strip()) and self.cancel_task():
             self.phone.add("you", text, "phone")
-            self.phone.add("jarvis", "Stopping…")
+            self.phone.add("vedant", "Stopping…")
             return
         self.requests.put(("phone-speak" if speak else "phone", text))
 
@@ -276,7 +276,7 @@ class Jarvis:
         if source in ("say", "speak"):  # "speak" = the HUD already shows other text
             if source == "say":
                 self.hud.show_reply(text)
-                self.phone.add("jarvis", text)
+                self.phone.add("vedant", text)
             self.hud.set_state("speaking")
             self.voice.say(text)
             return
@@ -287,12 +287,12 @@ class Jarvis:
         if STOP_PHRASES.match(text.strip()):
             self.voice.stop()
             self.hud.show_reply("Okay.")
-            self.phone.add("jarvis", "Okay.")
+            self.phone.add("vedant", "Okay.")
             return
         if RESET_PHRASES.match(text.strip()):
             self.brain.reset()
             self.hud.show_reply("Fresh start. What's up?")
-            self.phone.add("jarvis", "Fresh start. What's up?")
+            self.phone.add("vedant", "Fresh start. What's up?")
             if aloud:
                 self.voice.say("Fresh start. What's up?")
             return
@@ -306,7 +306,7 @@ class Jarvis:
             reply, error = friendly_error(e), True
         self.hud.set_status("")
         self.hud.show_reply(reply)
-        self.phone.add("jarvis", reply)
+        self.phone.add("vedant", reply)
         self.phone.set_status("idle", "")
         if not aloud:
             return
@@ -381,7 +381,7 @@ class Jarvis:
             self.requests.put(("speak", "I'm online, but I need a Gemini API key. Run the setup script to add one."))
         else:
             self.hud.show_reply("Online and ready.")
-            self.hud.set_status(f"Say “Hey Jarvis” or press {self.s.hotkey.title()}.")
+            self.hud.set_status(f"Say “Hey Vedant” or press {self.s.hotkey.title()}.")
             self.requests.put(("speak", "Online and ready."))
 
     def _hotkeys(self):
@@ -423,7 +423,7 @@ class Jarvis:
 
 
 def stay_awake_on_charger(check_every: float = 60, on_low=None, low_at: int = 20) -> None:
-    """While plugged in, tell Windows not to sleep (so the phone can always reach Jarvis).
+    """While plugged in, tell Windows not to sleep (so the phone can always reach Vedant).
     On battery, let it sleep as normal. The screen can still turn off. on_low(percent) is
     called once each time the battery drops to low_at% while unplugged."""
     import psutil
@@ -456,7 +456,7 @@ def stay_awake_on_charger(check_every: float = 60, on_low=None, low_at: int = 20
 
 def single_instance() -> bool:
     try:
-        ctypes.windll.kernel32.CreateMutexW(None, False, "Global\\JarvisAssistantMutex")
+        ctypes.windll.kernel32.CreateMutexW(None, False, "Global\\VedantAssistantMutex")
         return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
     except Exception:
         return True
@@ -467,7 +467,7 @@ def text_mode(settings, text: str) -> None:
 
     client = make_client(settings)
     ctx.settings, ctx.genai_client = settings, client
-    ctx.say = lambda t: print(f"[Jarvis says] {t}")
+    ctx.say = lambda t: print(f"[Vedant says] {t}")
 
     def ask_console(question, detail=""):
         print(f"[confirm] {question}\n{detail}")
@@ -484,7 +484,7 @@ def text_mode(settings, text: str) -> None:
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="jarvis")
+    p = argparse.ArgumentParser(prog="vedant")
     p.add_argument("--check", action="store_true", help="test mic, models, voice and Gemini key")
     p.add_argument("--text", help="send one typed request and print the answer")
     p.add_argument("--debug", action="store_true", help="show full errors in --check")
@@ -503,9 +503,9 @@ def main(argv=None):
         text_mode(settings, args.text)
         return
     if not single_instance():
-        log.info("Jarvis is already running")
+        log.info("Vedant is already running")
         return
-    Jarvis(settings).run()
+    Vedant(settings).run()
 
 
 if __name__ == "__main__":
