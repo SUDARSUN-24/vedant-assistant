@@ -8,6 +8,10 @@ brightness.
 Free to run: wake word and speech recognition run **on your laptop**. Gemini's free tier does
 the thinking, the web search and the screen reading.
 
+**Case study:** https://sudasun.vercel.app/work/vedant · Runs on your own Windows laptop, so there is no web demo.
+
+![Vedant on a phone: a chat with the laptop, a yes/no card before it sends a LINE message, and a remote screen view of the laptop](docs/screenshots/vedant.webp)
+
 ## Start
 
 1. `powershell -ExecutionPolicy Bypass -File .\setup.ps1`. This installs everything, asks for
