@@ -79,14 +79,14 @@ normal Chrome is untouched). It reads each page's buttons and text and works ste
 | "open my browser at trello.com/login" | `open_vedant_browser`, to log in once |
 
 - **Log in once** to each site in Vedant's window: on the laptop, or from anywhere with the
-  phone's **🌐 Browser** button (below). Logins stay. Vedant never types passwords, codes or card
+  phone's **Browser** button (below). Logins stay. Vedant never types passwords, codes or card
   numbers. You type them yourself. WhatsApp Web: choose "Log in with phone number" and enter
   the code in WhatsApp on your phone, since a phone can't scan its own screen.
 - **When it asks you:** it clicks and types freely while working, but before a final action
   (send, post, submit, buy, delete) it asks yes/no, showing exactly what will be sent.
   Prompts you dictated to an AI chat count as already approved. Adding your own Trello cards
   or notes doesn't ask. Turn it off with `"confirm": {"send": false}` (not recommended).
-- **"Stop"** (said, typed, the phone's ✋ Stop button, or Ctrl+Alt+X) stops a task between steps.
+- **"Stop"** (said, typed, the phone's Stop button, or Ctrl+Alt+X) stops a task between steps.
 - To save the free quota, the model may send up to 4 steps in one reply (type, then click
   Save) when it's sure of them. A batch stops at the first step that fails or opens another
   page, and every final step still asks first. Most tasks take 2-10 Gemini requests.
@@ -125,26 +125,26 @@ Live on).
 
 **Secure link with voice (HTTPS).** `tailscale serve --bg 8765` gives Vedant an address like
 `https://laptop-xxxx.tailXXXX.ts.net/` (still only your own Tailscale devices). The pairing page's
-Anywhere QR uses it when it's on. On https the phone page's **🎙 button** works: tap, talk, tap
+Anywhere QR uses it when it's on. On https the phone page's **microphone button** works: tap, talk, tap
 ■, and the laptop's Whisper turns it into words. Requests through this proxy never count as the
 laptop itself (the pairing page refuses them). To turn it off: `tailscale serve --https=443 off`.
 
 **Staying reachable.** With the lid shut on the charger the laptop stays on (Windows lid setting
 "Do nothing" when plugged in), and while Vedant runs on the charger it tells Windows not to sleep
 (`"stay_awake_on_charger"`). On battery it sleeps as normal, so the phone shows the laptop's
-battery (🔌 / 🔋) at the top, warns you when it's unplugged, and posts a note at 20%. If the
+battery (plugged in or not) at the top, warns you when it's unplugged, and posts a note at 20%. If the
 laptop can't be reached, the phone says whether it was last seen on battery (probably asleep).
 Vedant also **starts when you sign in to Windows** (a shortcut in your Startup folder), so a
 Windows-update restart doesn't cut you off once you're signed in. Turn that off with
 `"start_with_windows": false`.
 
-**🌐 Browser (Vedant's own browser on your phone).** Shows just Vedant's Chrome tab, laid out for
+**Browser (Vedant's own browser on your phone).** Shows just Vedant's Chrome tab, laid out for
 your phone's screen (sharp, big enough to tap), instead of the whole laptop screen. Use it to
 watch a task as it happens, or to **log in to a site from anywhere**: tap the email box, type in
 the bar that appears, tap the password box (the bar hides what you type), then tap Log in. It
 talks to Chrome directly, so it doesn't move the laptop's mouse and works with the window
 behind others or while a task runs. It has an address bar, Back / Forward / Reload, tabs, and
-**📱 Phone / 🖥 Laptop** to switch between the phone layout and the normal one. What you type is
+**Phone / Laptop** to switch between the phone layout and the normal one. What you type is
 never written to the log (only how many characters). Closing the view gives the page its
 normal size back. Bookmark `&open=browser` after the key to open straight into it.
 
