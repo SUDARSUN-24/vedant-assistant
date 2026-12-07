@@ -1,5 +1,7 @@
 # Vedant
 
+[![Tests](https://github.com/SUDARSUN-24/vedant-assistant/actions/workflows/tests.yml/badge.svg)](https://github.com/SUDARSUN-24/vedant-assistant/actions/workflows/tests.yml)
+
 A voice assistant for your Windows laptop. Say **"Hey Vedant"** and talk normally, slang included.
 It opens browsers, apps and games, answers with live web info, sees your screen and uses the
 mouse and keyboard, finds and cleans up files, sets reminders, and controls sleep, volume and
