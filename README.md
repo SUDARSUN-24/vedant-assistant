@@ -10,7 +10,14 @@ brightness.
 Free to run: wake word and speech recognition run **on your laptop**. Gemini's free tier does
 the thinking, the web search and the screen reading.
 
-**Case study:** https://sudasun.vercel.app/work/vedant · Runs on your own Windows laptop, so there is no web demo.
+| | |
+| --- | --- |
+| **What it is** | A voice assistant for Windows that I can also control from my phone |
+| **Live demo** | None: it runs on your own Windows laptop. Case study: https://sudasun.vercel.app/work/vedant |
+| **Stack** | Python 3.12, faster-whisper (speech and wake word, on the laptop), Silero VAD, Gemini API free tier, edge-tts, Playwright, Tkinter HUD, Tailscale for the phone link |
+| **Run it** | Windows only. Run `setup.ps1`, then double-click `Start-Vedant.bat`. See [Start](#start) |
+| **Tests** | `.\.venv\Scripts\python -m pytest` (146 tests). They use fakes for the microphone, Gemini and Tailscale, and run on GitHub Actions (windows-latest) for every push |
+| **What I built** | I built all of it myself: the listening and wake word, the Gemini tools, the browser and desktop agents, the phone page and the tests |
 
 ![Vedant on a phone: a chat with the laptop, a yes/no card before it sends a LINE message, and a remote screen view of the laptop](docs/screenshots/vedant.webp)
 
