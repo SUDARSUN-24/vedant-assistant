@@ -39,29 +39,35 @@ def run_check(settings) -> int:
     from .context import ctx
     from .voice import Voice
 
+    results.clear()
     print("Vedant self-check\n")
     ctx.settings = settings
     state: dict = {}
 
-    @step("Gemini key")
+    @step("AI providers")
     def gemini():
-        if not settings.api_key:
-            raise RuntimeError("no GEMINI_API_KEY in .env. Run setup.ps1 (free key: aistudio.google.com/apikey)")
+        from .gemini import Gemini
         from .main import make_client
+        from .providers import configured_providers, split_model
 
+        active = configured_providers(settings)
+        if not active:
+            raise RuntimeError("no AI API key in .env. Run setup.ps1 (free keys: Gemini, Groq, or OpenRouter)")
         client = make_client(settings)
         ctx.genai_client = client
+        router = Gemini(settings, client)
         out = []
-        for model in settings.models:
+        for spec in router.models:
             t = time.time()
             try:
-                client.models.generate_content(model=model, contents="Reply with just: OK")
-                out.append(f"{model} ok {time.time() - t:.1f}s")
+                router._call_one(spec, "Reply with just: OK", None)
+                out.append(f"{spec} ok {time.time() - t:.1f}s")
             except Exception as e:
                 code = getattr(e, "code", "")
-                why = ("daily free limit used up" if "PerDay" in str(e) else
-                       "busy, try later" if code in (429, 503, 504) else str(e)[:60])
-                out.append(f"{model} {why}")
+                low = str(e).lower()
+                why = ("daily free limit used up" if ("perday" in low or "daily" in low or "rpd" in low) else
+                       "busy, try later" if code in (429, 502, 503, 504) else str(e)[:60])
+                out.append(f"{spec} {why}")
         if not any(" ok " in o for o in out):
             raise RuntimeError("; ".join(out))
         return "\n          " + "\n          ".join(out)

@@ -1,53 +1,82 @@
-"""The floating HUD (an animated glowing ring with what Vedant heard and said) and the
-system-tray icon. Tkinter must run on the main thread; other threads call the public
-methods, which queue work for the UI thread."""
+"""Non-intrusive floating Dynamic Island pill HUD + system-tray icon.
+
+Stays as a tiny, semi-transparent ambient pill at the top-center of the screen (never stealing
+keyboard focus via WS_EX_NOACTIVATE / WS_EX_TOOLWINDOW), expands smoothly into a sleek dark
+card only when you interact or need to confirm something, and auto-collapses back to the pill
+a few seconds after Vedant finishes replying.
+
+Tkinter must run on the main thread; other threads call the public methods, which queue work
+for the UI thread.
+"""
 from __future__ import annotations
 
 import ctypes
+import logging
 import math
-import os
 import queue
 import time
 import tkinter as tk
 
-BG = "#070c11"
-PANEL = "#0b141c"
-CYAN = "#19d3ff"
-CYAN_DIM = "#0d5a70"
-TEXT = "#d6f3ff"
-MUTED = "#6c8a99"
-AMBER = "#ffb52e"
-RED = "#ff5c5c"
-GREEN = "#3ddc84"
+# Modern obsidian / glass-dark palette
+BG = "#0a0e14"
+SURFACE = "#101620"
+INPUT_BG = "#0c1118"
+BORDER_IDLE = "#1e293b"
+CYAN = "#22d3ee"
+CYAN_SOFT = "#0e4f63"
+TEXT = "#e8f1f8"
+MUTED = "#7c8fa3"
+AMBER = "#f59e0b"
+RED = "#ef4444"
+GREEN = "#10b981"
 FONT = "Segoe UI"
 
-STATE_LOOK = {  # state -> (color, label)
-    "loading": (MUTED, "Starting up"),
-    "idle": (CYAN, "Say “Hey Vedant”"),
-    "listening": (CYAN, "Listening"),
-    "transcribing": (CYAN, "Got it"),
-    "thinking": (AMBER, "Thinking"),
-    "working": (AMBER, "Working"),
-    "speaking": (CYAN, "Speaking"),
-    "confirm": (AMBER, "Waiting for your OK"),
-    "muted": (MUTED, "Mic muted"),
-    "error": (RED, "Problem"),
+STATE_LOOK = {  # state -> (accent color, pill label, card subtitle)
+    "loading": (MUTED, "Starting…", "Starting up"),
+    "idle": (CYAN, "Vedant", "Ready · say “Hey Vedant”"),
+    "listening": (CYAN, "Listening", "Listening…"),
+    "transcribing": (CYAN, "Hearing…", "Understanding…"),
+    "thinking": (AMBER, "Thinking", "Thinking…"),
+    "working": (AMBER, "Working", "Working…"),
+    "speaking": (CYAN, "Speaking", "Speaking…"),
+    "confirm": (AMBER, "Confirm", "Waiting for your OK"),
+    "muted": (MUTED, "Muted", "Mic muted"),
+    "error": (RED, "Error", "Problem"),
 }
-RING = 104
+
+ORB_SIZE = 24
+PILL_W = 148
+CARD_W = 352
+COLLAPSE_AFTER = 5.5  # seconds of idle before shrinking back to the tiny pill
+
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_NOACTIVATE = 0x08000000
 
 
 class HUD:
     def __init__(self, settings, on_text, on_listen, on_stop, on_quit, get_level, on_mute,
-                 on_phone=None):
+                 on_phone=None, on_voice_mode=None):
         self.s = settings
         self.on_phone = on_phone or (lambda: None)
+        self.on_voice_mode = on_voice_mode or (lambda offline: None)
         self.on_text, self.on_listen, self.on_stop = on_text, on_listen, on_stop
         self.on_quit, self.get_level, self.on_mute = on_quit, get_level, on_mute
         self.state = "loading"
         self.muted = False
+        self.compact_mode = bool(settings.get("hud_compact", True))
+        self.quiet_mode = bool(settings.get("hud_quiet", False))
+        self.prefer_offline = bool(settings.get("prefer_offline_voice", True))
+        self.expanded = not self.compact_mode
+        self._hover = False
+        self._typing = False
+        self._collapse_at = 0.0
         self._q: queue.Queue = queue.Queue()
         self._confirm_cb = None
         self._t0 = time.time()
+        self._dragged = False
+        self._last_w = 0
+        self._last_h = 0
         self._build()
         self._tray = None
 
@@ -59,13 +88,13 @@ class HUD:
         self.post(self._set_state, state)
 
     def show_user(self, text: str):
-        self.post(self._set_text, self.heard, f"“{text}”" if text else "")
+        self.post(self._set_user, text)
 
     def show_reply(self, text: str):
-        self.post(self._set_text, self.reply, text)
+        self.post(self._set_reply, text)
 
     def set_status(self, text: str):
-        self.post(self._set_text, self.status, text)
+        self.post(self._set_status, text)
 
     def ask_confirm(self, question: str, detail: str, callback):
         self.post(self._show_confirm, question, detail, callback)
@@ -85,7 +114,7 @@ class HUD:
 
     # ---------- building ----------
     def _build(self):
-        try:  # sharp text on high-DPI screens
+        try:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except Exception:
             pass
@@ -93,156 +122,374 @@ class HUD:
         r.title("Vedant HUD")
         r.overrideredirect(True)
         r.attributes("-topmost", True)
-        r.attributes("-alpha", 0.95)
-        r.configure(bg=CYAN_DIM)
+        r.attributes("-alpha", 0.72)
+        r.configure(bg=BORDER_IDLE)
+
         scale = r.winfo_fpixels("1i") / 96
         self.k = scale
-        px = lambda v: int(v * scale)  # noqa: E731
-        self.W = px(430)  # fixed width; height follows the content
-        self._h = 0
+        px = self._px = lambda v: max(1, int(v * scale))  # noqa: E731
+        self.pill_w = px(PILL_W)
+        self.card_w = px(CARD_W)
 
-        outer = tk.Frame(r, bg=PANEL, padx=px(12), pady=px(10))
-        outer.pack(padx=1, pady=1, fill="both", expand=True)
-        top = tk.Frame(outer, bg=PANEL)
-        top.pack(fill="x")
-        self.canvas = tk.Canvas(top, width=px(RING), height=px(RING), bg=PANEL, highlightthickness=0)
+        self.shell = tk.Frame(r, bg=SURFACE)
+        self.shell.pack(padx=1, pady=1, fill="both", expand=True)
+
+        # ---- Top bar (ALWAYS visible: forms the tiny pill when collapsed, header when expanded) ----
+        self.bar = tk.Frame(self.shell, bg=SURFACE, padx=px(10), pady=px(6))
+        self.bar.pack(fill="x")
+
+        orb = px(ORB_SIZE)
+        self.canvas = tk.Canvas(self.bar, width=orb, height=orb, bg=SURFACE, highlightthickness=0, cursor="hand2")
         self.canvas.pack(side="left")
-        right = tk.Frame(top, bg=PANEL)
-        right.pack(side="left", fill="both", expand=True, padx=(px(12), 0))
-        head = tk.Frame(right, bg=PANEL)
-        head.pack(fill="x")
-        tk.Label(head, text="VEDANT", fg=CYAN, bg=PANEL, font=(FONT, 9, "bold")).pack(side="left")
-        close = tk.Label(head, text="✕", fg=MUTED, bg=PANEL, font=(FONT, 9), cursor="hand2")
-        close.pack(side="right")
-        close.bind("<Button-1>", lambda e: self._hide())
-        self.state_lbl = tk.Label(right, text="", fg=TEXT, bg=PANEL, font=(FONT, 13, "bold"), anchor="w")
-        self.state_lbl.pack(fill="x")
-        wrap = self.W - px(RING) - px(44)
-        self.heard = tk.Label(right, text="", fg=MUTED, bg=PANEL, font=(FONT, 9, "italic"),
-                              anchor="w", justify="left", wraplength=wrap)
-        self.heard.pack(fill="x")
-        self.reply = tk.Label(outer, text="", fg=TEXT, bg=PANEL, font=(FONT, 10), anchor="w",
-                              justify="left", wraplength=self.W - px(30))
-        self.reply.pack(fill="x", pady=(px(6), 0))
-        self.status = tk.Label(outer, text="", fg=MUTED, bg=PANEL, font=(FONT, 8), anchor="w",
-                               justify="left", wraplength=self.W - px(30))
-        self.status.pack(fill="x", pady=(px(4), 0))
-        self.reply.pack_forget()  # shown once there's a reply
 
-        # confirmation box (hidden until a risky action needs a yes)
-        self.confirm = tk.Frame(outer, bg="#1a1408", padx=px(8), pady=px(6),
+        self.pill_lbl = tk.Label(self.bar, text="Vedant", fg=TEXT, bg=SURFACE,
+                                 font=(FONT, 9, "bold"), anchor="w", cursor="hand2")
+        self.pill_lbl.pack(side="left", padx=(px(8), px(6)), fill="x", expand=True)
+
+        self.btn_toggle = tk.Label(self.bar, text="▾", fg=MUTED, bg=SURFACE,
+                                   font=(FONT, 9), cursor="hand2", padx=px(4))
+        self.btn_toggle.pack(side="right")
+        self.btn_toggle.bind("<Button-1>", lambda e: self._toggle_expand())
+
+        self.btn_hide = tk.Label(self.bar, text="✕", fg=MUTED, bg=SURFACE,
+                                 font=(FONT, 8), cursor="hand2", padx=px(4))
+        self.btn_hide.bind("<Button-1>", lambda e: self._hide())
+
+        # ---- Expandable body (hidden in pill mode so it never disturbs work) ----
+        self.body = tk.Frame(self.shell, bg=SURFACE, padx=px(12), pady=px(4))
+        wrap = self.card_w - px(28)
+
+        self.heard = tk.Label(self.body, text="", fg=MUTED, bg=SURFACE, font=(FONT, 8, "italic"),
+                              anchor="w", justify="left", wraplength=wrap)
+        self.reply = tk.Label(self.body, text="", fg=TEXT, bg=SURFACE, font=(FONT, 9),
+                              anchor="w", justify="left", wraplength=wrap)
+        self.status = tk.Label(self.body, text="", fg=MUTED, bg=SURFACE, font=(FONT, 8),
+                               anchor="w", justify="left", wraplength=wrap)
+
+        # Confirmation panel
+        self.confirm = tk.Frame(self.body, bg="#191308", padx=px(8), pady=px(6),
                                 highlightbackground=AMBER, highlightthickness=1)
-        self.c_q = tk.Label(self.confirm, text="", fg=AMBER, bg="#1a1408", font=(FONT, 10, "bold"),
-                            anchor="w", justify="left", wraplength=self.W - px(50))
+        self.c_q = tk.Label(self.confirm, text="", fg=AMBER, bg="#191308", font=(FONT, 9, "bold"),
+                            anchor="w", justify="left", wraplength=wrap - px(18))
         self.c_q.pack(fill="x")
-        self.c_d = tk.Label(self.confirm, text="", fg=TEXT, bg="#1a1408", font=("Consolas", 8),
-                            anchor="w", justify="left", wraplength=self.W - px(50))
-        self.c_d.pack(fill="x", pady=(px(2), px(4)))
-        btns = self.c_btns = tk.Frame(self.confirm, bg="#1a1408")
-        btns.pack(fill="x")
+        self.c_d = tk.Label(self.confirm, text="", fg=TEXT, bg="#191308", font=("Consolas", 8),
+                            anchor="w", justify="left", wraplength=wrap - px(18))
+        self.c_btns = tk.Frame(self.confirm, bg="#191308")
+        self.c_btns.pack(fill="x", pady=(px(4), 0))
         for label, val, color in (("Yes", True, GREEN), ("No", False, RED)):
-            b = tk.Label(btns, text=f"  {label}  ", fg=BG, bg=color, font=(FONT, 9, "bold"), cursor="hand2")
+            b = tk.Label(self.c_btns, text=f"  {label}  ", fg="#04100b" if val else "#ffffff",
+                         bg=color, font=(FONT, 8, "bold"), cursor="hand2", pady=px(2))
             b.pack(side="left", padx=(0, px(8)))
             b.bind("<Button-1>", lambda e, v=val: self._answer(v))
-        tk.Label(btns, text="or say yes / no", fg=MUTED, bg="#1a1408", font=(FONT, 8)).pack(side="left")
+        tk.Label(self.c_btns, text="or say yes / no", fg=MUTED, bg="#191308", font=(FONT, 8)).pack(side="left")
 
-        # typing box
+        # Subtle command input (only shown when expanded)
+        self.input_row = tk.Frame(self.body, bg=INPUT_BG, highlightbackground=BORDER_IDLE,
+                                  highlightcolor=CYAN, highlightthickness=1)
+        self.input_row.pack(fill="x", pady=(px(6), px(6)))
         self.entry_var = tk.StringVar()
-        self.entry = tk.Entry(outer, textvariable=self.entry_var, bg=BG, fg=TEXT, insertbackground=CYAN,
-                              relief="flat", font=(FONT, 10), highlightthickness=1,
-                              highlightbackground=CYAN_DIM, highlightcolor=CYAN)
-        self.entry.pack(fill="x", pady=(px(8), 0), ipady=px(4))
-        self._placeholder(True)
-        self.entry.bind("<FocusIn>", lambda e: self._placeholder(False))
-        self.entry.bind("<FocusOut>", lambda e: self._placeholder(not self.entry_var.get()))
-        self.entry.bind("<Return>", self._submit)
-        self.entry.bind("<Button-1>", lambda e: r.focus_force())
-        self.entry.bind("<Escape>", lambda e: self.on_stop())
+        self.entry = tk.Entry(self.input_row, textvariable=self.entry_var, bg=INPUT_BG, fg=TEXT,
+                              insertbackground=CYAN, relief="flat", font=(FONT, 9), bd=0)
+        self.entry.pack(side="left", fill="x", expand=True, padx=px(8), ipady=px(4))
+        self.mic_btn = tk.Label(self.input_row, text="🎙", fg=CYAN, bg=INPUT_BG,
+                                font=(FONT, 9), cursor="hand2", padx=px(6))
+        self.mic_btn.pack(side="right")
+        self.mic_btn.bind("<Button-1>", lambda e: self.on_listen())
 
-        for w in (outer, top, right, head, self.canvas, self.state_lbl, self.heard):
+        self._placeholder(True)
+        self.entry.bind("<FocusIn>", self._on_entry_focus_in)
+        self.entry.bind("<FocusOut>", self._on_entry_focus_out)
+        self.entry.bind("<Return>", self._submit)
+        self.entry.bind("<Button-1>", self._focus_entry)
+        self.entry.bind("<Escape>", self._on_escape)
+
+        # Drag + click + hover + right-click bindings
+        r.bind("<Enter>", self._on_enter)
+        r.bind("<Leave>", self._on_leave)
+        for w in (self.shell, self.bar, self.canvas, self.pill_lbl):
             w.bind("<ButtonPress-1>", self._drag_start)
             w.bind("<B1-Motion>", self._drag)
             w.bind("<ButtonRelease-1>", self._drag_end)
             w.bind("<Button-3>", self._menu)
         self.canvas.bind("<Double-Button-1>", lambda e: self.on_listen())
+        for w in (self.body, self.heard, self.reply, self.status):
+            w.bind("<Button-3>", self._menu)
 
-        self.menu = tk.Menu(r, tearoff=0, bg=PANEL, fg=TEXT, activebackground=CYAN_DIM)
-        self.menu.add_command(label="Listen now", command=self.on_listen)
-        self.menu.add_command(label="Stop talking", command=self.on_stop)
-        self.menu.add_command(label="Mute / unmute mic", command=self._toggle_mute)
-        self.menu.add_command(label="Connect phone…", command=self._phone)
-        self.menu.add_command(label="Hide (tray icon brings it back)", command=self._hide)
-        self.menu.add_separator()
-        self.menu.add_command(label="Quit Vedant", command=self.quit)
-
+        self._build_menu()
+        self._apply_expanded(self.expanded, reposition=False)
         r.update_idletasks()
-        pos = self.s.get("hud_position")
-        if pos:
-            x, y = pos
-        else:
-            x = r.winfo_screenwidth() - self.W - px(24)
-            y = px(24)
-        x = max(0, min(int(x), r.winfo_screenwidth() - self.W))
-        y = max(0, min(int(y), r.winfo_screenheight() - px(120)))
-        self._h = r.winfo_reqheight()
-        r.geometry(f"{self.W}x{self._h}+{x}+{y}")
+        self._place_initial()
+        self._apply_win32_style(no_activate=True)
         self._round_corners()
         self._set_state("loading")
 
+    def _build_menu(self):
+        self.menu = tk.Menu(self.root, tearoff=0, bg=SURFACE, fg=TEXT, activebackground=CYAN_SOFT,
+                            activeforeground=TEXT, bd=0)
+        self.menu.add_command(label="Expand / collapse pill", command=self._toggle_expand)
+        self.menu.add_command(label="Listen now", command=self.on_listen)
+        self.menu.add_command(label="Stop talking", command=self.on_stop)
+        self.menu.add_command(label="Mute / unmute mic", command=self._toggle_mute)
+        self.menu.add_separator()
+        self._quiet_var = tk.BooleanVar(value=self.quiet_mode)
+        self._compact_var = tk.BooleanVar(value=self.compact_mode)
+        self._offline_var = tk.BooleanVar(value=self.prefer_offline)
+        self.menu.add_checkbutton(label="Quiet mode (no pop-up on replies)", variable=self._quiet_var,
+                                  command=self._toggle_quiet)
+        self.menu.add_checkbutton(label="Auto-collapse to tiny pill", variable=self._compact_var,
+                                  command=self._toggle_compact)
+        self.menu.add_checkbutton(label="Fast local voice (Piper)", variable=self._offline_var,
+                                  command=self._toggle_voice_mode)
+        self.menu.add_separator()
+        self.menu.add_command(label="Snap: Top-center (Dynamic Island)", command=lambda: self._snap("top-center"))
+        self.menu.add_command(label="Snap: Bottom-right", command=lambda: self._snap("bottom-right"))
+        self.menu.add_command(label="Snap: Top-right", command=lambda: self._snap("top-right"))
+        self.menu.add_separator()
+        self.menu.add_command(label="Connect phone…", command=self._phone)
+        self.menu.add_command(label="Hide to tray", command=self._hide)
+        self.menu.add_command(label="Quit Vedant", command=self.quit)
+
+    # ---------- Win32 polish: rounded corners + never steal focus ----------
+    def _hwnd(self):
+        try:
+            parent = ctypes.windll.user32.GetParent(self.root.winfo_id())
+            return parent or self.root.winfo_id()
+        except Exception:
+            return 0
+
+    def _apply_win32_style(self, no_activate: bool = True):
+        try:
+            hwnd = self._hwnd()
+            if not hwnd:
+                return
+            user32 = ctypes.windll.user32
+            style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            style |= WS_EX_TOOLWINDOW
+            if no_activate:
+                style |= WS_EX_NOACTIVATE
+            else:
+                style &= ~WS_EX_NOACTIVATE
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+        except Exception:
+            pass
+
     def _round_corners(self):
         try:
-            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+            hwnd = self._hwnd()
+            if not hwnd:
+                return
             pref = ctypes.c_int(2)  # DWMWCP_ROUND, Windows 11
             ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
         except Exception:
             pass
 
+    # ---------- positioning & morphing ----------
+    def _anchor_xy(self, anchor: str, w: int, h: int) -> tuple[int, int]:
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        pad = self._px(10)
+        if anchor == "bottom-right":
+            return sw - w - self._px(18), sh - h - self._px(62)
+        if anchor == "top-right":
+            return sw - w - self._px(18), self._px(14)
+        # Default: top-center (Dynamic Island — sits in titlebar dead space)
+        return (sw - w) // 2, pad
+
+    def _place_initial(self):
+        w = self.card_w if self.expanded else self.pill_w
+        h = self.root.winfo_reqheight()
+        pos = self.s.get("hud_position")
+        if pos and list(pos) != [0, 0]:  # ignore accidental [0,0] corner saves
+            x, y = int(pos[0]), int(pos[1])
+        else:
+            x, y = self._anchor_xy(self.s.get("hud_anchor", "top-center"), w, h)
+        self._set_geometry(w, h, x, y)
+
+    def _set_geometry(self, w: int, h: int, x: int | None = None, y: int | None = None):
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        if x is None or y is None:
+            # Keep horizontally centered around current center when morphing pill <-> card
+            cx = self.root.winfo_x() + (self._last_w or w) // 2
+            x = cx - w // 2
+            y = self.root.winfo_y()
+        x = max(4, min(int(x), sw - w - 4))
+        y = max(4, min(int(y), sh - h - 4))
+        self._last_w, self._last_h = w, h
+        self.root.geometry(f"{w}x{h}+{x}+{y}")
+
+    def _snap(self, anchor: str):
+        self.s.save_user_value("hud_anchor", anchor)
+        self.s.save_user_value("hud_position", None)
+        w = self.card_w if self.expanded else self.pill_w
+        self.root.update_idletasks()
+        h = self.root.winfo_reqheight()
+        x, y = self._anchor_xy(anchor, w, h)
+        self._set_geometry(w, h, x, y)
+
+    def _apply_expanded(self, expand: bool, reposition: bool = True):
+        self.expanded = expand
+        if expand:
+            self.btn_toggle.configure(text="▴")
+            self.btn_hide.pack(side="right", before=self.btn_toggle)
+            self.body.pack(fill="both", expand=True)
+        else:
+            self.btn_toggle.configure(text="▾")
+            self.btn_hide.pack_forget()
+            self.body.pack_forget()
+            self._typing = False
+            self._apply_win32_style(no_activate=True)
+        self._refresh_label()
+        self._update_opacity()
+        if reposition:
+            self.root.update_idletasks()
+            w = self.card_w if self.expanded else self.pill_w
+            h = self.root.winfo_reqheight()
+            self._set_geometry(w, h)
+
+    def _refresh_label(self):
+        color, pill_text, card_text = STATE_LOOK.get(self.state, (CYAN, self.state.title(), self.state))
+        if self.muted and self.state == "idle":
+            color, pill_text, card_text = STATE_LOOK["muted"]
+        self.pill_lbl.configure(
+            text=card_text if self.expanded else pill_text,
+            fg=color if self.state in ("error", "confirm") else TEXT,
+        )
+
+    def _toggle_expand(self):
+        self._apply_expanded(not self.expanded)
+        if self.expanded:
+            self._collapse_at = 0.0  # manual open stays open until user closes or next idle
+
+    def _schedule_collapse(self, seconds: float = COLLAPSE_AFTER):
+        if self.compact_mode and self.expanded and self._confirm_cb is None:
+            self._collapse_at = time.monotonic() + seconds
+
+    def _update_opacity(self):
+        if self._confirm_cb is not None or self._hover or self._typing or self.expanded:
+            alpha = 0.94
+        elif self.state in ("listening", "thinking", "working", "speaking", "transcribing"):
+            alpha = 0.88
+        else:
+            alpha = 0.68  # subtle translucent pill while you work
+        try:
+            self.root.attributes("-alpha", alpha)
+        except Exception:
+            pass
+
+    # ---------- input & hover ----------
     def _placeholder(self, show: bool):
         if show and not self.entry_var.get():
             self.entry.configure(fg=MUTED)
-            self.entry_var.set("Type a command…")
+            self.entry_var.set("Ask Vedant…")
             self._ph = True
         elif not show and getattr(self, "_ph", False):
             self.entry_var.set("")
             self.entry.configure(fg=TEXT)
             self._ph = False
 
+    def _focus_entry(self, _e=None):
+        self._apply_win32_style(no_activate=False)
+        self.root.focus_force()
+        self.entry.focus_set()
+
+    def _on_entry_focus_in(self, _e=None):
+        self._typing = True
+        self._collapse_at = 0.0
+        self._placeholder(False)
+        self._update_opacity()
+
+    def _on_entry_focus_out(self, _e=None):
+        self._typing = False
+        self._placeholder(not self.entry_var.get())
+        self._apply_win32_style(no_activate=True)
+        self._update_opacity()
+        if self.state in ("idle", "muted"):
+            self._schedule_collapse(4.0)
+
+    def _on_escape(self, _e=None):
+        self.on_stop()
+        if self.compact_mode and self.expanded and self._confirm_cb is None:
+            self._apply_expanded(False)
+
+    def _on_enter(self, _e=None):
+        self._hover = True
+        self._update_opacity()
+
+    def _on_leave(self, _e=None):
+        self._hover = False
+        self._update_opacity()
+        if self.state in ("idle", "muted") and not self._typing:
+            self._schedule_collapse(3.5)
+
     # ---------- UI-thread handlers ----------
     def _set_state(self, state):
         self.state = state
-        color, label = STATE_LOOK.get(state, (CYAN, state))
+        color, _, _ = STATE_LOOK.get(state, (CYAN, state.title(), state))
         if self.muted and state == "idle":
-            color, label = STATE_LOOK["muted"]
-        self.state_lbl.configure(text=label, fg=color if state in ("error", "confirm") else TEXT)
+            color, _, _ = STATE_LOOK["muted"]
+        self._refresh_label()
+        border = color if state in ("listening", "thinking", "working", "confirm", "error") else BORDER_IDLE
+        self.root.configure(bg=border)
+        if state in ("listening", "thinking", "working", "speaking", "transcribing"):
+            self._collapse_at = 0.0
+        elif state in ("idle", "muted"):
+            self._schedule_collapse()
+        self._update_opacity()
 
-    def _set_text(self, widget, text):
-        if len(text) > 600:
-            text = text[:597] + "…"
-        widget.configure(text=text)
-        if widget is self.reply:  # no blank gap when there's no reply yet
-            if text:
-                self.reply.pack(fill="x", pady=(6, 0), before=self.status)
-            else:
-                self.reply.pack_forget()
+    def _repack_body(self):
+        for w in (self.heard, self.reply, self.status):
+            w.pack_forget()
+        if self.heard.cget("text"):
+            self.heard.pack(fill="x", pady=(0, self._px(2)), before=self.input_row)
+        if self.reply.cget("text"):
+            self.reply.pack(fill="x", pady=(self._px(2), self._px(2)), before=self.input_row)
+        if self.status.cget("text"):
+            self.status.pack(fill="x", pady=(self._px(2), self._px(2)), before=self.input_row)
+        if self._confirm_cb is not None:
+            self.confirm.pack(fill="x", pady=(self._px(4), self._px(2)), before=self.input_row)
+
+    def _set_user(self, text: str):
+        shown = f"“{text[:180]}{'…' if len(text) > 180 else ''}”" if text else ""
+        self.heard.configure(text=shown)
+        self._repack_body()
+        if text and not self.quiet_mode and not self.expanded:
+            self._apply_expanded(True)
+
+    def _set_reply(self, text: str):
+        if len(text) > 500:
+            text = text[:497] + "…"
+        self.reply.configure(text=text)
+        self._repack_body()
+        if text and not self.quiet_mode:
+            if not self.expanded:
+                self._apply_expanded(True)
+            self._schedule_collapse(6.0)
+
+    def _set_status(self, text: str):
+        self.status.configure(text=text[:140] if text else "")
+        self._repack_body()
 
     def _show_confirm(self, question, detail, cb):
         self._confirm_cb = cb
+        self._collapse_at = 0.0
         lines = detail.splitlines()
-        if len(lines) > 8:
-            lines = lines[:8] + [f"… and {len(lines) - 8} more"]
+        if len(lines) > 6:
+            lines = lines[:6] + [f"… and {len(lines) - 6} more"]
         self.c_q.configure(text=question)
         self.c_d.configure(text="\n".join(lines))
         if detail:
-            self.c_d.pack(fill="x", pady=(2, 4), before=self.c_btns)
+            self.c_d.pack(fill="x", pady=(self._px(2), self._px(4)), before=self.c_btns)
         else:
             self.c_d.pack_forget()
-        self.confirm.pack(fill="x", pady=(8, 0), before=self.entry)
         self._show()
+        if not self.expanded:
+            self._apply_expanded(True)
+        self._repack_body()
         self._set_state("confirm")
 
     def _hide_confirm(self):
         self._confirm_cb = None
         self.confirm.pack_forget()
+        self._schedule_collapse(4.0)
 
     def _answer(self, value: bool):
         cb, self._confirm_cb = self._confirm_cb, None
@@ -266,20 +513,51 @@ class HUD:
         self.on_mute(self.muted)
         self._set_state(self.state)
 
+    def _toggle_quiet(self):
+        self.quiet_mode = bool(self._quiet_var.get())
+        self.s.save_user_value("hud_quiet", self.quiet_mode)
+        if self.quiet_mode and self.expanded and self._confirm_cb is None:
+            self._apply_expanded(False)
+
+    def _toggle_compact(self):
+        self.compact_mode = bool(self._compact_var.get())
+        self.s.save_user_value("hud_compact", self.compact_mode)
+        if not self.compact_mode and not self.expanded:
+            self._apply_expanded(True)
+        elif self.compact_mode and self.state in ("idle", "muted"):
+            self._schedule_collapse(1.5)
+
+    def _toggle_voice_mode(self):
+        self.prefer_offline = bool(self._offline_var.get())
+        self.s.save_user_value("prefer_offline_voice", self.prefer_offline)
+        self.on_voice_mode(self.prefer_offline)
+
     def _menu(self, e):
         self.menu.tk_popup(e.x_root, e.y_root)
 
     def _drag_start(self, e):
         self._dx, self._dy = e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y()
+        self._sx, self._sy = e.x_root, e.y_root
+        self._dragged = False
 
     def _drag(self, e):
-        self.root.geometry(f"{self.W}x{self._h}+{e.x_root - self._dx}+{e.y_root - self._dy}")
+        if abs(e.x_root - self._sx) > 4 or abs(e.y_root - self._sy) > 4:
+            self._dragged = True
+        if self._dragged:
+            w = self.card_w if self.expanded else self.pill_w
+            h = self._last_h or self.root.winfo_reqheight()
+            self._set_geometry(w, h, e.x_root - self._dx, e.y_root - self._dy)
 
     def _drag_end(self, _e):
-        try:
-            self.s.save_user_value("hud_position", [self.root.winfo_x(), self.root.winfo_y()])
-        except Exception:
-            pass
+        if self._dragged:
+            self._dragged = False
+            try:
+                self.s.save_user_value("hud_position", [self.root.winfo_x(), self.root.winfo_y()])
+            except Exception:
+                pass
+            return
+        # Clean single click on the pill toggles expand/collapse
+        self._toggle_expand()
 
     def _hide(self):
         self.root.withdraw()
@@ -287,51 +565,41 @@ class HUD:
     def _show(self):
         self.root.deiconify()
         self.root.attributes("-topmost", True)
+        self._apply_win32_style(no_activate=True)
 
     def toggle(self):
         self.post(lambda: self._hide() if self.root.state() == "normal" else self._show())
 
-    # ---------- the animated ring ----------
+    # ---------- sleek ambient orb ----------
     def _draw(self):
         c, k = self.canvas, self.k
         c.delete("all")
-        size = RING * k
+        size = self._px(ORB_SIZE)
         cx = cy = size / 2
         t = time.time() - self._t0
-        color, _ = STATE_LOOK.get(self.state, (CYAN, ""))
+        color, _, _ = STATE_LOOK.get(self.state, (CYAN, "", ""))
         if self.muted and self.state == "idle":
             color = MUTED
-        R = size * 0.46
-        # outer ticks
-        for i in range(48):
-            a = math.radians(i * 7.5)
-            r1 = R * (0.93 if i % 4 else 0.88)
-            c.create_line(cx + r1 * math.cos(a), cy + r1 * math.sin(a), cx + R * math.cos(a),
-                          cy + R * math.sin(a), fill=CYAN_DIM, width=max(1, k))
-        speed = {"thinking": 260, "working": 260, "listening": 90, "speaking": 120}.get(self.state, 25)
-        spin = (t * speed) % 360
-        for i in range(3):  # rotating arc segments
-            start = spin + i * 120
-            r2 = R * 0.78
-            c.create_arc(cx - r2, cy - r2, cx + r2, cy + r2, start=start, extent=70, style="arc",
-                         outline=color, width=3 * k)
-        for i in range(2):  # counter-rotating inner arcs
-            start = -spin * 1.6 + i * 180
-            r3 = R * 0.6
-            c.create_arc(cx - r3, cy - r3, cx + r3, cy + r3, start=start, extent=110, style="arc",
-                         outline=CYAN_DIM if self.state == "idle" else color, width=2 * k)
+        R = size * 0.44
+        # Outer thin halo ring
+        c.create_oval(cx - R, cy - R, cx + R, cy + R, outline=BORDER_IDLE, width=max(1, k))
+        if self.state in ("thinking", "working", "listening", "speaking", "transcribing"):
+            speed = 260 if self.state in ("thinking", "working") else 120
+            spin = (t * speed) % 360
+            c.create_arc(cx - R, cy - R, cx + R, cy + R, start=spin, extent=110, style="arc",
+                         outline=color, width=max(2, 2 * k))
+            c.create_arc(cx - R, cy - R, cx + R, cy + R, start=spin + 180, extent=80, style="arc",
+                         outline=color, width=max(1.5, 1.5 * k))
         if self.state == "listening":
-            pulse = 0.25 + 0.75 * min(1.0, self.get_level() * 3)
+            pulse = 0.45 + 0.55 * min(1.0, self.get_level() * 3)
         elif self.state == "speaking":
-            pulse = 0.55 + 0.35 * abs(math.sin(t * 9)) * abs(math.sin(t * 3.3))
+            pulse = 0.55 + 0.35 * abs(math.sin(t * 9))
         elif self.state in ("thinking", "working", "transcribing"):
-            pulse = 0.45 + 0.15 * math.sin(t * 6)
+            pulse = 0.50 + 0.18 * math.sin(t * 6)
         else:
-            pulse = 0.35 + 0.08 * math.sin(t * 2)
-        r4 = R * 0.42 * pulse + R * 0.08
-        c.create_oval(cx - r4, cy - r4, cx + r4, cy + r4, fill=color, outline="")
-        r5 = r4 * 0.55
-        c.create_oval(cx - r5, cy - r5, cx + r5, cy + r5, fill="#e9fbff", outline="")
+            pulse = 0.42 + 0.08 * math.sin(t * 2)
+        r_core = R * 0.62 * pulse
+        c.create_oval(cx - r_core, cy - r_core, cx + r_core, cy + r_core, fill=color, outline="")
 
     def _tick(self):
         try:
@@ -340,12 +608,22 @@ class HUD:
                 fn(*args)
         except queue.Empty:
             pass
+        if self.root.state() == "withdrawn":
+            self.root.after(150, self._tick)
+            return
+        # Auto-collapse back to sleek pill after idle timeout
+        if (self.compact_mode and self.expanded and self._collapse_at > 0
+                and not self._hover and not self._typing and self._confirm_cb is None
+                and time.monotonic() >= self._collapse_at):
+            self._collapse_at = 0.0
+            self._apply_expanded(False)
+        w = self.card_w if self.expanded else self.pill_w
         h = self.root.winfo_reqheight()
-        if h != self._h:  # grow or shrink with the text, keep the width fixed
-            self._h = h
-            self.root.geometry(f"{self.W}x{h}+{self.root.winfo_x()}+{self.root.winfo_y()}")
+        if w != self._last_w or h != self._last_h:
+            self._set_geometry(w, h)
         self._draw()
-        self.root.after(33, self._tick)
+        delay = 120 if self.state in ("idle", "muted", "loading") else 33
+        self.root.after(delay, self._tick)
 
     # ---------- tray ----------
     def _start_tray(self):
@@ -356,10 +634,11 @@ class HUD:
             return
         img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        d.ellipse((4, 4, 60, 60), outline=(25, 211, 255, 255), width=6)
-        d.ellipse((22, 22, 42, 42), fill=(233, 251, 255, 255))
+        d.ellipse((4, 4, 60, 60), outline=(34, 211, 238, 255), width=6)
+        d.ellipse((22, 22, 42, 42), fill=(232, 241, 248, 255))
         menu = pystray.Menu(
-            pystray.MenuItem("Show / hide HUD", lambda: self.toggle(), default=True),
+            pystray.MenuItem("Show / hide pill", lambda: self.toggle(), default=True),
+            pystray.MenuItem("Expand / collapse", lambda: self.post(self._toggle_expand)),
             pystray.MenuItem("Listen now", lambda: self.on_listen()),
             pystray.MenuItem("Mute / unmute mic", lambda: self.post(self._toggle_mute)),
             pystray.MenuItem("Connect phone…", lambda: self._phone()),
@@ -377,8 +656,8 @@ class HUD:
         try:
             self.on_quit()
         finally:
+            logging.shutdown()
             self.root.destroy()
-            os._exit(0)
 
     def run(self):
         self._start_tray()

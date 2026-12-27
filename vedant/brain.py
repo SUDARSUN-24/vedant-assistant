@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import platform
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -14,27 +15,40 @@ from .tools.memory import load_notes
 log = logging.getLogger("vedant.brain")
 
 MAX_STEPS = 10
+_PROJ_CACHE: dict = {"key": None, "t": 0.0, "items": []}
 
 
-def system_prompt(settings) -> str:
-    now = datetime.now().astimezone()
-    name = settings.assistant_name
-    user = settings.user_name or "the user"
-    notes = load_notes()
-    memory = ("\nThings you know about " + user + ":\n- " + "\n- ".join(notes)) if notes else ""
-    sites = settings.get("my_sites") or {}
-    if sites:
-        memory += ("\nThe user's own live websites (\"open my portfolio\" means open this URL, not "
-                   "the folder):\n- " + "\n- ".join(f"{k}: {v}" for k, v in sites.items()))
+def _cached_projects(folders: list[str]) -> list[str]:
+    key = tuple(folders)
+    now = time.monotonic()
+    if _PROJ_CACHE["key"] == key and now - _PROJ_CACHE["t"] < 60:
+        return _PROJ_CACHE["items"]
     projects = []
-    for folder in settings.get("project_folders", []):
+    for folder in folders:
         try:
-            from pathlib import Path
-
             projects += [f"{d.name} ({d})" for d in sorted(Path(folder).iterdir())
                          if d.is_dir() and not d.name.startswith(".")]
         except OSError:
             pass
+    _PROJ_CACHE.update(key=key, t=now, items=projects)
+    return projects
+
+
+def system_prompt(settings, session_summary: list[str] | None = None,
+                  extra_notes: list[str] | None = None) -> str:
+    now = datetime.now().astimezone()
+    name = settings.assistant_name
+    user = settings.user_name or "the user"
+    notes = list(dict.fromkeys((extra_notes or []) + load_notes()))
+    memory = ("\nThings you know about " + user + ":\n- " + "\n- ".join(notes)) if notes else ""
+    if session_summary:
+        memory += ("\nEarlier in this conversation (summary of older messages before the recent turns):\n- "
+                   + "\n- ".join(session_summary[-12:]))
+    sites = settings.get("my_sites") or {}
+    if sites:
+        memory += ("\nThe user's own live websites (\"open my portfolio\" means open this URL, not "
+                   "the folder):\n- " + "\n- ".join(f"{k}: {v}" for k, v in sites.items()))
+    projects = _cached_projects(list(settings.get("project_folders", [])))
     if projects:
         memory += ("\nThe user's project folders (run_project runs one, open_path opens the folder; speech-to-text may "
                    "garble the names, e.g. 'say I'm library' = siam-library):\n- " + "\n- ".join(projects[:40]))
@@ -52,7 +66,7 @@ How to act:
 - Never claim something happened unless a tool result in THIS request says it did. "I'll remember", "done", "opened" etc. require the tool call first. If a tool fails, say so briefly and suggest a fix.
 - When the user says "remember ..." or shares a lasting preference, you must call remember (unless a note says it was already saved).
 - To search something in a browser, call open_website with the search words (and the browser if named). It opens the results directly; never open the browser and type into it.
-- The "[tools used: ...]" notes in earlier replies are your own logs of past actions, not something the user said. Messages starting "[said earlier, <time>]" are from a previous session: you remember them, but things like open windows may have changed since.
+- The "[tools used: ...]" notes in earlier replies are your own logs of past actions, not something the user said. Never write "[tools used: ...]" in your own replies. Messages starting "[said earlier, <time>]" are from a previous session: you remember them, but things like open windows may have changed since.
 - All conversations are saved on the laptop. If the user mentions something from before that isn't in the recent messages, use recall_conversation; don't say you can't remember.
 - For weather, temperature or rain, use get_weather. For anything else current or factual you're not certain of (news, scores, prices, releases, "latest"), use search_web. Never guess dates or numbers.
 - Never state weather, prices, scores, times or other live facts unless they came from search_web, look_at_screen or another tool result in THIS request. Opening a page does not tell you what's on it; if they want the answer too, also call search_web or look_at_screen.
@@ -90,18 +104,31 @@ def remember_request(text: str) -> str | None:
 
 
 class Brain:
-    def __init__(self, settings, client=None, gemini=None, history_file=None, log_file=None):
+    def __init__(self, settings, client=None, gemini=None, history_file=None, log_file=None,
+                 memory_store=None):
         """history_file: recent turns saved there and reloaded next start (None = in memory
         only, as in tests). log_file: every exchange appended there for recall_conversation."""
         from .gemini import Gemini
+        from .memory_store import MemoryStore
+        from .providers import configured_providers
+        from .tools import memory as memory_mod
 
         self.s = settings
         self.client = client
         rest_file = Path(history_file).parent / "gemini_rest.json" if history_file else None
-        self.gemini = gemini or (Gemini(settings, client, rest_file) if client is not None else None)
+        has_alt = bool(configured_providers(settings) - {"gemini"})
+        self.gemini = gemini or (Gemini(settings, client, rest_file) if (client is not None or has_alt) else None)
         self.turns: list[list] = []  # each turn = [user Content, model Content (reply + tool log)]
         self.history_file, self.log_file = history_file, log_file
         self._saved: list[dict] = []  # the same turns as plain data, for the history file
+        if memory_store is not None:
+            self.memory_store = memory_store
+        elif history_file is not None:
+            self.memory_store = MemoryStore(Path(history_file).parent / "memory.db")
+            self.memory_store.migrate_legacy(notes_path=memory_mod.PATH if memory_mod._using_default_notes() else None,
+                                             log_path=Path(log_file) if log_file else None)
+        else:
+            self.memory_store = None
         self._load()
 
     def _load(self) -> None:
@@ -135,25 +162,30 @@ class Brain:
             return
         try:
             self.history_file.parent.mkdir(parents=True, exist_ok=True)
-            self.history_file.write_text(json.dumps(self._saved, ensure_ascii=False, indent=1),
-                                         encoding="utf-8")
+            tmp = self.history_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._saved, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(self.history_file)
         except OSError as e:
             log.warning("couldn't save history: %s", e)
 
     @property
     def ready(self) -> bool:
-        return self.client is not None
+        return self.gemini is not None and bool(self.gemini.models)
 
     def reset(self) -> None:
         """Start a fresh conversation. Old ones stay in the log for recall_conversation."""
         self.turns, self._saved = [], []
+        if self.memory_store is not None:
+            self.memory_store.clear_session_summary()
         self._save()
 
     def _config(self):
         from google.genai import types
 
+        summary = self.memory_store.get_session_summary() if self.memory_store is not None else None
+        extra_notes = self.memory_store.all_facts(limit=100) if self.memory_store is not None else None
         return types.GenerateContentConfig(
-            system_instruction=system_prompt(self.s),
+            system_instruction=system_prompt(self.s, session_summary=summary, extra_notes=extra_notes),
             tools=ALL_TOOLS,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             temperature=0.7,
@@ -164,6 +196,7 @@ class Brain:
         from google.genai import types
 
         from . import quick
+        from .memory_store import extract_events, extract_facts, redact_secrets
 
         fast = quick.handle(text)
         if fast:  # simple command, already done locally: instant and free
@@ -173,13 +206,21 @@ class Brain:
             self._store(text, fast, ["handled instantly without Gemini"], source=source)
             return fast
         if not self.ready:
-            return "I need a Gemini API key first. Run setup.ps1 to add one."
+            return "I need an AI API key first (free from Gemini, Groq, or OpenRouter). Run setup.ps1 to add one."
+        # Auto-learn durable personal facts & upcoming events locally (0 API calls)
+        upcoming_events: list[str] = []
+        if self.memory_store is not None:
+            for cat, key_hint, auto_fact in extract_facts(text):
+                self.memory_store.add_fact(auto_fact, category=cat, key_hint=key_hint)
+            upcoming_events = extract_events(text)
+            for ev in upcoming_events:
+                self.memory_store.add_fact(ev, category="event", key_hint=f"event:{ev.lower()[:32]}")
         history = [c for turn in self.turns for c in turn]
         tool_log: list[str] = []
-        prompt = text
+        prompt = redact_secrets(text) if self.s.get("privacy_redact", True) else text
         if source.startswith("phone"):
             prompt = ("[Sent from the user's phone: they may not be at the laptop, so describe what "
-                      "you see or did instead of pointing at the screen.] " + text)
+                      "you see or did instead of pointing at the screen.] " + prompt)
         fact = remember_request(text)
         if fact:  # don't trust smaller models to call the tool for this: save it ourselves
             result = run_tool("remember", {"note": fact})
@@ -187,11 +228,22 @@ class Brain:
                 on_tool("remember", {"note": fact})
             tool_log.append(f"remember({fact!r}) -> {result}")
             prompt = f"{prompt}\n[Note: already saved to memory: {fact}. Just acknowledge it briefly.]"
+        if upcoming_events:
+            prompt = (f"{prompt}\n[Proactive note: user mentioned an upcoming event "
+                      f"({'; '.join(upcoming_events)}). Saved to local memory; naturally offer once "
+                      "to set a reminder for it if helpful.]")
+        # Auto-recall relevant past exchanges & facts from local SQLite FTS5 (<2 ms)
+        if self.memory_store is not None:
+            recent_users = {d.get("user", "") for d in self._saved}
+            recalled = self.memory_store.relevant_context(text, exclude_users=recent_users)
+            if recalled:
+                prompt = f"[Relevant local memory (private, on-device):\n{recalled}]\n\n{prompt}"
         turn = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
-        models = self.gemini.available()  # shrinks as models fail, so the request sticks to one
+        models = self.gemini.available(fast_text=True)  # fast free providers first; sticks to one per request
+        cfg = self._config()  # build once per request instead of re-reading disk/SQLite every tool step
         reply = ""
         for _ in range(MAX_STEPS):
-            resp = self.gemini.generate(history + turn, self._config(), models)
+            resp = self.gemini.generate(history + turn, cfg, models)
             cand = resp.candidates[0] if resp.candidates else None
             if cand is None or cand.content is None:
                 reply = "Sorry, I got an empty answer. Try that again?"
@@ -199,7 +251,7 @@ class Brain:
             turn.append(cand.content)
             calls = resp.function_calls or []
             if not calls:
-                reply = (resp.text or "").strip() or "Done."
+                reply = re.sub(r"\s*\[tools used:[^\]]*\]", "", (resp.text or ""), flags=re.I).strip() or "Done."
                 break
             parts = []
             for call in calls:
@@ -219,19 +271,33 @@ class Brain:
 
     def _store(self, user_text: str, reply: str, tool_log: list[str], original: str | None = None,
                source: str = "") -> None:
-        """Remember the request as plain text plus a short tool log. Raw tool-call parts from
-        one model are rejected by another, and plain text keeps the history small."""
+        """Remember the request as plain text plus a compact tool note. Keeping tool notes
+        concise prevents noisy tool dumps from crowding out earlier conversation context."""
         from google.genai import types
+        from .memory_store import redact_secrets
 
-        memo = reply + ("\n[tools used: " + "; ".join(tool_log)[:1200] + "]" if tool_log else "")
-        self.turns.append([types.Content(role="user", parts=[types.Part.from_text(text=user_text)]),
+        raw_user = original or user_text
+        clean_user = redact_secrets(raw_user) if self.s.get("privacy_redact", True) else raw_user
+        # Keep stored tool note compact (220 chars) so recent turns stay crisp and focused.
+        memo = reply + ("\n[tools used: " + "; ".join(tool_log)[:220] + "]" if tool_log else "")
+        self.turns.append([types.Content(role="user", parts=[types.Part.from_text(text=clean_user)]),
                            types.Content(role="model", parts=[types.Part.from_text(text=memo)])])
-        self.turns = self.turns[-self.s.history_turns:]
         now = datetime.now().astimezone().isoformat(timespec="seconds")
-        self._saved.append({"t": now, "user": original or user_text, "memo": memo})
-        self._saved = self._saved[-self.s.history_turns:]
+        self._saved.append({"t": now, "user": clean_user, "memo": memo})
+        # Roll overflow turns into the persistent session summary instead of forgetting them!
+        limit = self.s.history_turns
+        if len(self._saved) > limit:
+            rolled = self._saved[:-limit]
+            if self.memory_store is not None:
+                for item in rolled:
+                    prev_reply = item["memo"].split("\n[tools used:", 1)[0]
+                    self.memory_store.append_session_summary(item["user"], prev_reply)
+            self._saved = self._saved[-limit:]
+        self.turns = self.turns[-limit:]
         self._save()
+        if self.memory_store is not None:
+            self.memory_store.log_exchange(clean_user, reply, source, tool_log)
         if self.log_file:
             from .tools.memory import log_exchange
 
-            log_exchange(original or user_text, reply, source, tool_log, path=self.log_file)
+            log_exchange(clean_user, reply, source, tool_log, path=self.log_file)

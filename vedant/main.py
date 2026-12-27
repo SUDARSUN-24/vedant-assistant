@@ -34,7 +34,10 @@ TOOL_LABELS = {
     "click_on": "Finding where to click", "type_text": "Typing", "press_keys": "Pressing keys",
     "system_status": "Checking the laptop", "run_command": "Running a command",
     "run_project": "Starting your project",
-    "set_reminder": "Setting a reminder", "power": "Power", "remember": "Remembering",
+    "set_reminder": "Setting a reminder", "daily_briefing": "Preparing your briefing",
+    "run_routine": "Running routine", "list_routines": "Checking routines",
+    "save_routine": "Saving routine", "delete_routine": "Removing routine",
+    "power": "Power", "quit_vedant": "Shutting down Vedant", "remember": "Remembering",
     "browser_task": "Working in my browser", "ask_ai": "Asking the other AI",
     "send_message": "Getting the message ready", "open_vedant_browser": "Opening my browser",
     "desktop_task": "Working in the app",
@@ -53,7 +56,7 @@ def setup_logging(console: bool) -> None:
         sh = logging.StreamHandler()
         sh.setFormatter(fmt)
         root.addHandler(sh)
-    for noisy in ("httpx", "google_genai", "urllib3", "faster_whisper", "primp"):
+    for noisy in ("httpx", "httpx2", "httpcore", "httpcore2", "google_genai", "urllib3", "faster_whisper", "primp"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
@@ -72,13 +75,16 @@ def make_client(settings):
 def friendly_error(e: Exception) -> str:
     code = getattr(e, "code", None)
     msg = str(e)
-    if code in (400, 401, 403) and ("API key" in msg or "API_KEY" in msg or code != 400):
-        return "My Gemini key isn't working. Run setup.ps1 and paste a fresh key from Google AI Studio."
+    low = msg.lower()
+    if code in (400, 401, 403) and ("API key" in msg or "API_KEY" in msg or "key" in low or code != 400):
+        return "My AI API key isn't working. Run setup.ps1 to add a fresh free key (Gemini, Groq, or OpenRouter)."
     if code == 429:
-        return "I've used up today's free Gemini limit. It resets at midnight Pacific time."
-    if code in (500, 503) or "overloaded" in msg.lower():
-        return "Gemini is overloaded right now. Try again in a minute."
-    if "getaddrinfo" in msg or "ConnectError" in type(e).__name__ or "connect" in msg.lower():
+        return "I've used up today's free AI limit across my configured providers. Add a free Groq or OpenRouter key in setup.ps1 for more headroom."
+    if code in (500, 502, 503) or "overloaded" in low:
+        return "The AI service is overloaded right now. Try again in a minute."
+    if code == 504 or isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower() or "timed out" in low or "deadline_exceeded" in low:
+        return "The AI took too long to reply. Try again in a moment."
+    if "getaddrinfo" in low or "connecterror" in type(e).__name__.lower() or "networkerror" in type(e).__name__.lower() or "connect" in low:
         return "I can't reach the internet right now."
     return f"Something went wrong: {msg[:120]}"
 
@@ -92,7 +98,12 @@ class Vedant:
 
         self.s = settings
         self.requests: queue.Queue[tuple[str, str]] = queue.Queue()
-        self.voice = Voice(settings.voice, settings.speech_rate)
+        self.voice = Voice(
+            settings.voice,
+            settings.speech_rate,
+            offline_voice=settings.get("offline_voice", "en_GB-alan-medium"),
+            prefer_offline=bool(settings.get("prefer_offline_voice", False)),
+        )
         self.client = make_client(settings)
         self.brain = Brain(settings, self.client, history_file=DATA / "history.json",
                            log_file=DATA / "conversations.jsonl")
@@ -105,16 +116,19 @@ class Vedant:
         self.hud = HUD(settings, on_text=lambda t: self.requests.put(("typed", t)),
                        on_listen=self.listen_now, on_stop=self.stop_talking, on_quit=self.shutdown,
                        get_level=lambda: self.listener.level, on_mute=self.set_muted,
-                       on_phone=lambda: self.open_phone_pairing())
+                       on_phone=lambda: self.open_phone_pairing(),
+                       on_voice_mode=self.set_voice_mode)
         ctx.status = self._status
         from .audio import build_hotwords
 
         self.transcriber = Transcriber(settings.whisper_model, settings.whisper_language,
-                                       settings.whisper_threads, build_hotwords(settings))
+                                       settings.whisper_threads, build_hotwords(settings),
+                                       beam_size=settings.get("whisper_beam_size", 2))
         self.listener = Listener(settings, self.transcriber, on_text=self.heard,
                                  on_state=self.hud.set_state, is_speaking=self.voice.speaking.is_set,
                                  on_barge_in=self.voice.stop)
         self.busy = threading.Event()
+        self._cancel_confirm = None
         self.source = ""  # where the request being handled came from: voice, typed, phone...
         from .phone import PhoneLink
 
@@ -123,6 +137,7 @@ class Vedant:
                                on_voice=self._phone_voice)
         self.phone.remote_enabled = bool(settings.phone_remote_touch)
         ctx.open_phone_pairing = self.open_phone_pairing
+        ctx.quit = lambda: self.hud.post(self.hud.quit)
 
     def _status(self, text: str):
         """A progress line on the HUD and the phone (tools report their steps here)."""
@@ -131,10 +146,15 @@ class Vedant:
 
     def cancel_task(self) -> bool:
         """Stop a long browser or desktop task between steps. True if one was running."""
+        cancelled = False
+        cancel_confirm = self._cancel_confirm
+        if cancel_confirm is not None:
+            cancel_confirm()
+            cancelled = True
         if self.busy.is_set():
             ctx.cancel.set()
-            return True
-        return False
+            cancelled = True
+        return cancelled
 
     # ----- phone -----
     def _phone_ask(self, text: str, speak: bool):
@@ -169,7 +189,7 @@ class Vedant:
             return "Listening on the laptop now."
 
         return {
-            "lock": lambda: system.power("lock"), "sleep": lambda: system.power("sleep"),
+            "lock": lambda: system.power("lock"), "sleep": lambda: system.power_now("sleep"),
             "vol_up": lambda: system.set_volume("up"), "vol_down": lambda: system.set_volume("down"),
             "mute": lambda: system.set_volume("mute"),
             "play_pause": lambda: system.media_control("play_pause"),
@@ -215,6 +235,10 @@ class Vedant:
         self.listener.muted = muted
         self.hud.set_status("Microphone muted. Type below, or unmute from the tray." if muted else "")
 
+    def set_voice_mode(self, prefer_offline: bool):
+        self.voice.prefer_offline = bool(prefer_offline)
+        self.hud.set_status("Voice: fast local (Piper)" if prefer_offline else "Voice: online (Edge-TTS)")
+
     # ----- confirmation for risky actions -----
     def confirm(self, question: str, detail: str = "") -> bool:
         decided = threading.Event()
@@ -225,37 +249,42 @@ class Vedant:
                 result["v"] = v
                 decided.set()
 
-        self.hud.ask_confirm(question, detail, decide)
-        self.phone.ask_confirm(question, detail, decide)  # the phone can answer any yes/no
-        if self.source.startswith("phone"):
-            self.phone.set_status("working", "Waiting for your yes or no…")
-            self.hud.set_status("Waiting for a yes or no from the phone…")
-            decided.wait(120)
-        elif self.listener.muted:
-            self.voice.say(question + " Click yes or no.")
-            decided.wait(60)
-        else:
-            again = ""
-            for attempt in range(2):
-                if decided.is_set():
-                    break
-                self.voice.say(question if attempt == 0 else again)
-                if decided.is_set():
-                    break
-                heard: dict = {}
-                req = self.listener.request_capture(callback=lambda t: heard.setdefault("t", t),
-                                                    start_timeout=8)
-                while not decided.is_set() and not req.done.is_set():
-                    decided.wait(0.1)
-                if decided.is_set():
-                    break
-                answer = parse_yes_no(heard.get("t", ""))
-                if answer is not None:
-                    decide(answer)
-                    break
-                # Didn't hear, or unclear: ask once more before treating it as a no.
-                again = ("I didn't hear you. Yes or no?" if not heard.get("t")
-                         else "Sorry, was that a yes or a no?")
+        self._cancel_confirm = lambda: decide(False)
+        try:
+            self.hud.ask_confirm(question, detail, decide)
+            self.phone.ask_confirm(question, detail, decide)  # the phone can answer any yes/no
+            if self.source.startswith("phone"):
+                self.phone.set_status("working", "Waiting for your yes or no…")
+                self.hud.set_status("Waiting for a yes or no from the phone…")
+                decided.wait(120)
+            elif self.listener.muted or not self.listener.running.is_set():
+                self.voice.say(question + " Click yes or no.")
+                decided.wait(60)
+            else:
+                again = ""
+                for attempt in range(2):
+                    if decided.is_set():
+                        break
+                    self.voice.say(question if attempt == 0 else again)
+                    if decided.is_set():
+                        break
+                    heard: dict = {}
+                    req = self.listener.request_capture(callback=lambda t: heard.setdefault("t", t),
+                                                        start_timeout=8)
+                    wait_until = time.monotonic() + 30
+                    while not decided.is_set() and not req.done.is_set() and time.monotonic() < wait_until:
+                        decided.wait(0.1)
+                    if decided.is_set():
+                        break
+                    answer = parse_yes_no(heard.get("t", ""))
+                    if answer is not None:
+                        decide(answer)
+                        break
+                    # Didn't hear, or unclear: ask once more before treating it as a no.
+                    again = ("I didn't hear you. Yes or no?" if not heard.get("t")
+                             else "Sorry, was that a yes or a no?")
+        finally:
+            self._cancel_confirm = None
         decide(False)
         self.hud.hide_confirm()
         self.phone.clear_confirm()
@@ -375,10 +404,10 @@ class Vedant:
             log.exception("start-with-Windows check failed")
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
         self.hud.set_state("idle")
-        if not self.client:
-            self.hud.show_reply("I'm online, but I need a Gemini API key to think.")
-            self.hud.set_status("Run setup.ps1 to add one (free from aistudio.google.com/apikey).")
-            self.requests.put(("speak", "I'm online, but I need a Gemini API key. Run the setup script to add one."))
+        if not self.brain.ready:
+            self.hud.show_reply("I'm online, but I need a free AI API key to think.")
+            self.hud.set_status("Run setup.ps1 to add a free Gemini, Groq, or OpenRouter key.")
+            self.requests.put(("speak", "I'm online, but I need a free AI API key. Run the setup script to add one."))
         else:
             self.hud.show_reply("Online and ready.")
             self.hud.set_status(f"Say “Hey Vedant” or press {self.s.hotkey.title()}.")
@@ -415,7 +444,16 @@ class Vedant:
 
     def shutdown(self):
         self.voice.stop()
+        self.listener.stop()
+        if self.phone._browser is not None:
+            self.phone._browser.close()
         self.phone.stop()
+        try:
+            import keyboard
+
+            keyboard.unhook_all_hotkeys()
+        except Exception:
+            pass
 
     def run(self):
         threading.Thread(target=self._boot, daemon=True, name="boot").start()
@@ -454,10 +492,15 @@ def stay_awake_on_charger(check_every: float = 60, on_low=None, low_at: int = 20
         time.sleep(check_every)
 
 
+_MUTEX = None
+
+
 def single_instance() -> bool:
+    global _MUTEX
     try:
-        ctypes.windll.kernel32.CreateMutexW(None, False, "Global\\VedantAssistantMutex")
-        return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        _MUTEX = kernel32.CreateMutexW(None, False, "Global\\VedantAssistantMutex")
+        return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
     except Exception:
         return True
 

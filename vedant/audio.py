@@ -2,6 +2,7 @@
 local Whisper speech-to-text. Audio never leaves the laptop at this stage."""
 from __future__ import annotations
 
+import ctypes
 import logging
 import queue
 import re
@@ -137,37 +138,54 @@ WAKE_MIN_WINDOW = 2.0  # a check hears at least this much (when there is that mu
 WAKE_MAX_PHRASE = 20.0  # longer talk (TV, a call) keeps only the last few seconds
 
 
+def workstation_locked() -> bool:
+    """True while Windows is on the lock screen (so ambient audio doesn't wake Vedant)."""
+    try:
+        user32 = ctypes.windll.user32
+        h = user32.OpenInputDesktop(0, False, 0x0001)
+        if not h:
+            return True
+        user32.CloseDesktop(h)
+        return False
+    except Exception:
+        return False
+
+
 class Transcriber:
     def __init__(self, model_name: str = "small", language: str | None = "en", threads: int = 8,
-                 hotwords: str | None = None):
+                 hotwords: str | None = None, beam_size: int = 2):
         self.model_name, self.language, self.threads = model_name, language, threads
         self.hotwords = hotwords or HOTWORDS
+        self.beam_size = max(1, int(beam_size))
         self._model = None
+        self._lock = threading.RLock()
 
     def load(self):
-        if self._model is None:
-            from faster_whisper import WhisperModel
+        with self._lock:
+            if self._model is None:
+                from faster_whisper import WhisperModel
 
-            log.info("loading Whisper %s", self.model_name)
-            try:  # already downloaded: start without touching the internet
-                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8",
-                                           cpu_threads=self.threads, local_files_only=True)
-            except Exception:
-                log.info("downloading Whisper %s once (~250-500 MB)", self.model_name)
-                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8",
-                                           cpu_threads=self.threads)
-        return self._model
+                log.info("loading Whisper %s", self.model_name)
+                try:  # already downloaded: start without touching the internet
+                    self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8",
+                                               cpu_threads=self.threads, local_files_only=True)
+                except Exception:
+                    log.info("downloading Whisper %s once (~250-500 MB)", self.model_name)
+                    self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8",
+                                               cpu_threads=self.threads)
+            return self._model
 
     def transcribe(self, audio: np.ndarray) -> str:
         """audio: int16 or float32 mono at 16 kHz."""
         if audio.dtype == np.int16:
             audio = audio.astype(np.float32) / 32768.0
-        model = self.load()
-        segments, _info = model.transcribe(
-            audio, language=self.language, beam_size=5, vad_filter=True,
-            condition_on_previous_text=False, hotwords=self.hotwords,
-        )
-        text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.7).strip()
+        with self._lock:
+            model = self.load()
+            segments, _info = model.transcribe(
+                audio, language=self.language, beam_size=self.beam_size, vad_filter=True,
+                condition_on_previous_text=False, hotwords=self.hotwords,
+            )
+            text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.7).strip()
         if text.lower().strip(" .!?,") in HALLUCINATIONS:
             return ""
         return text
@@ -234,7 +252,10 @@ class Listener:
         self._levels: deque[float] = deque(maxlen=75)  # recent loudness, for the energy fallback
         self._noise = 150.0
         self._stream = None
+        self.running = threading.Event()
         self._last_wake = 0.0
+        self._last_lock_check = 0.0
+        self._locked = False
         self._lead: deque[np.ndarray] = deque(maxlen=6)  # ~0.5 s before talking starts
         self._phrase: list[np.ndarray] | None = None  # what's being said right now
         self._quiet = 0  # frames of quiet since the last speech in the phrase
@@ -258,7 +279,22 @@ class Listener:
         self._stream = sd.InputStream(samplerate=RATE, channels=1, dtype="int16",
                                       blocksize=FRAME, callback=self._on_audio)
         self._stream.start()
+        self.running.set()
         threading.Thread(target=self._run, daemon=True, name="listener").start()
+
+    def stop(self):
+        self.running.clear()
+        with self._lock:
+            prev, self._pending = self._pending, None
+        if prev is not None:
+            prev.done.set()
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                pass
+            self._stream = None
 
     def _on_audio(self, indata, frames, t, status):
         try:
@@ -271,8 +307,13 @@ class Listener:
         """Record the next thing the user says (hotkey, follow-up, or a yes/no question)."""
         req = CaptureRequest(start_timeout or self.s.start_timeout_seconds,
                              callback or self.on_text, beep)
+        if not self.running.is_set():
+            req.done.set()
+            return req
         with self._lock:
-            self._pending = req
+            prev, self._pending = self._pending, req
+        if prev is not None:
+            prev.done.set()
         return req
 
     # ----- main loop -----
@@ -287,8 +328,11 @@ class Listener:
         return float(np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
 
     def _run(self):
-        while True:
-            frame = self._frames.get()
+        while self.running.is_set():
+            try:
+                frame = self._frames.get(timeout=0.5)
+            except queue.Empty:
+                continue
             rms = self._rms(frame)
             self.level = min(1.0, rms / 4000)
             with self._lock:
@@ -297,6 +341,13 @@ class Listener:
                 self._capture(req)
                 continue
             if self.muted or not self.wake_enabled or self._spotter is None:
+                self._reset_wake()
+                continue
+            now = time.monotonic()
+            if now - self._last_lock_check >= 1.0:
+                self._last_lock_check = now
+                self._locked = workstation_locked()
+            if self._locked:
                 self._reset_wake()
                 continue
             speaking = self.is_speaking()

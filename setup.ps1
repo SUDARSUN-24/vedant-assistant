@@ -12,19 +12,42 @@ Write-Host "Installing packages (first time takes a few minutes)..." -Foreground
 .\.venv\Scripts\pip install -r requirements.txt -q
 
 $envFile = Join-Path $PSScriptRoot ".env"
-$hasKey = (Test-Path $envFile) -and ((Get-Content $envFile -Raw) -match "GEMINI_API_KEY=\S+")
-if (-not $hasKey -or (Read-Host "A Gemini key is already saved. Replace it? (y/N)") -eq "y") {
+function Set-EnvKey($name, $value) {
+    $lines = if (Test-Path $envFile) { @(Get-Content $envFile) } else { @() }
+    $updated = $false
+    $out = foreach ($line in $lines) {
+        if ($line -match "^\s*$name=") {
+            $updated = $true
+            "$name=$value"
+        } else {
+            $line
+        }
+    }
+    if (-not $updated) { $out += "$name=$value" }
+    $out | Set-Content -Encoding utf8 $envFile
+}
+
+function Prompt-FreeKey($envName, $label, $url, $hint, $optional) {
+    $has = (Test-Path $envFile) -and ((Get-Content $envFile -Raw) -match "(?m)^\s*$envName=\S+")
+    if ($has) {
+        if ((Read-Host "$label key is already saved. Replace it? (y/N)") -ne "y") { return }
+    } elseif ($optional) {
+        Write-Host ""
+        if ((Read-Host "Add a FREE $label key ($hint)? (y/N)") -ne "y") { return }
+    }
     Write-Host ""
-    Write-Host "Get a FREE Gemini key (no credit card):" -ForegroundColor Yellow
-    Write-Host "  1. Open https://aistudio.google.com/apikey and sign in with Google"
-    Write-Host "  2. Click 'Create API key' and copy it"
-    Start-Process "https://aistudio.google.com/apikey"
-    $key = Read-Host "Paste your key here"
+    Write-Host "Get a FREE $label key (no credit card): $url" -ForegroundColor Yellow
+    Start-Process $url
+    $key = Read-Host "Paste your $label key here (Enter to skip)"
     if ($key.Trim()) {
-        "GEMINI_API_KEY=$($key.Trim())" | Set-Content -Encoding utf8 $envFile
-        Write-Host "Saved to .env (this file stays on your laptop and is never committed)." -ForegroundColor Green
+        Set-EnvKey $envName $key.Trim()
+        Write-Host "Saved $envName to .env (stays on your laptop, never committed)." -ForegroundColor Green
     }
 }
+
+Prompt-FreeKey "GEMINI_API_KEY" "Gemini" "https://aistudio.google.com/apikey" "vision, browser & search" $false
+Prompt-FreeKey "GROQ_API_KEY" "Groq" "https://console.groq.com/keys" "ultra-fast free chat/tools + huge daily quota" $true
+Prompt-FreeKey "OPENROUTER_API_KEY" "OpenRouter" "https://openrouter.ai/keys" "free auto-router backup (openrouter/free)" $true
 
 if ((Read-Host "Start Vedant automatically when Windows starts? (y/N)") -eq "y") {
     $startup = [Environment]::GetFolderPath("Startup")

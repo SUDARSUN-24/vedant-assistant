@@ -311,7 +311,9 @@ def move_files(paths: list[str], destination_folder: str) -> str:
     for raw in paths:
         p = Path(raw.strip().strip('"'))
         target = dest / p.name
-        if not p.exists():
+        if not p.is_absolute():
+            problems.append(f"{raw}: not a full path")
+        elif not p.exists():
             problems.append(f"{raw}: doesn't exist")
         elif _protected(p):
             problems.append(f"{raw}: protected")
@@ -333,5 +335,7 @@ def create_folder(path: str) -> str:
     p = resolve_folder(path)
     if not p.is_absolute():
         return "Give a full path for the new folder."
+    if why := _protected(p):
+        return f"I won't create {p}: {why}."
     p.mkdir(parents=True, exist_ok=True)
     return f"Created {p}."

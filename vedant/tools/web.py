@@ -84,9 +84,9 @@ def _gemini_search(query: str) -> str | None:
     if ctx.gemini is None:
         return None
     search_model = ctx.settings.get("search_model", "gemini-2.5-flash")
-    models = [m for m in ctx.gemini.available([search_model]) if m == search_model]
-    if not models or ctx.gemini.status().get(search_model, "ready") != "ready":
+    if ctx.gemini.is_resting(search_model):
         return None
+    models = [search_model]
     cfg = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())])
     prompt = (
         "Search the web and answer with current, specific facts (numbers, dates, names). "
@@ -124,7 +124,7 @@ def _ddg_search(query: str) -> str:
 
 
 def search_web(query: str) -> str:
-    """Look something up on the live web: news, scores, prices, weather, release dates,
+    """Look something up on the live web: news, scores, prices, release dates,
     anything recent or that you are not sure about. Returns facts with sources.
 
     Args:

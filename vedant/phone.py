@@ -251,16 +251,21 @@ class PhoneLink:
     def check(self, ip: str, key: str) -> str:
         """'ok', 'bad' or 'locked' (5 wrong keys in a minute locks that address out)."""
         now = time.time()
-        fails = self._fails.setdefault(ip, deque(maxlen=20))
-        while fails and now - fails[0] > 60:
-            fails.popleft()
-        if len(fails) >= 5:
-            return "locked"
-        if key and hmac.compare_digest(key.encode(), self.token.encode()):
-            self.last_seen = now
-            return "ok"
-        fails.append(now)
-        return "bad"
+        with self._lock:
+            fails = self._fails.setdefault(ip, deque(maxlen=20))
+            while fails and now - fails[0] > 60:
+                fails.popleft()
+            if len(fails) >= 5:
+                return "locked"
+            if key and hmac.compare_digest(key.encode(), self.token.encode()):
+                self.last_seen = now
+                return "ok"
+            fails.append(now)
+            if len(self._fails) > 100:
+                stale = [k for k, q in self._fails.items() if not q or now - q[-1] > 60]
+                for k in stale:
+                    del self._fails[k]
+            return "bad"
 
     # ----- server -----
     def start(self) -> None:
@@ -390,6 +395,8 @@ class _Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = 0
+        if n < 0:
+            return self._json({"error": "bad length"}, 400)
         path = urlparse(self.path).path
         if n > (VOICE_MAX if path == "/api/voice" else 20_000):
             self.close_connection = True

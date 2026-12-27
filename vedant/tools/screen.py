@@ -246,7 +246,9 @@ def scroll(direction: str = "down", amount: int = 5) -> str:
     if d in ("up", "down"):
         pyautogui.scroll(amount if d == "up" else -amount)
     elif d in ("left", "right"):
-        pyautogui.hscroll(-amount if d == "left" else amount)
+        from ..remote import _wheel
+
+        _wheel(-amount if d == "left" else amount, horizontal=True)
     else:
         return "Direction must be up, down, left or right."
     return f"Scrolled {d}."

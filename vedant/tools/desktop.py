@@ -142,7 +142,7 @@ def _decide(prompt: str, image: bytes, models: list[str]) -> dict:
     cfg = types.GenerateContentConfig(system_instruction=SYSTEM, temperature=0.2,
                                       response_mime_type="application/json")
     if not models:
-        models += ctx.gemini.available()
+        models += ctx.gemini.available(vision=True)
     parts = [types.Part.from_bytes(data=image, mime_type="image/jpeg"), types.Part.from_text(text=prompt)]
     resp = ctx.gemini.generate([types.Content(role="user", parts=parts)], cfg, models)
     return parse_action(resp.text or "")
@@ -196,6 +196,7 @@ def run_task(goal: str, app: str = "", message: str = "", decide=None, confirm=N
             if bad >= 3:
                 return "I couldn't work out the next step on the screen."
             continue
+        bad = 0
         if a == "done":
             s = str(step.get("summary", "")).strip() or "Done."
             return s if step.get("success", True) else "I couldn't finish: " + s

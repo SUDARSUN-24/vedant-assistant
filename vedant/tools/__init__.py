@@ -8,7 +8,21 @@ from __future__ import annotations
 import logging
 import traceback
 
-from . import apps, browser, desktop, files, memory, projects, reminders, screen, system, weather, web
+from . import (
+    apps,
+    briefing,
+    browser,
+    desktop,
+    files,
+    memory,
+    projects,
+    reminders,
+    routines,
+    screen,
+    system,
+    weather,
+    web,
+)
 
 log = logging.getLogger("vedant.tools")
 
@@ -27,10 +41,12 @@ ALL_TOOLS = [
     screen.look_at_screen, screen.click_on, screen.type_text, screen.press_keys, screen.scroll,
     screen.watch_screen, screen.stop_watching,
     # system
-    system.connect_phone, system.power, system.set_volume, system.media_control, system.set_brightness,
-    system.system_status, system.run_command, system.read_clipboard,
-    # reminders & memory
+    system.connect_phone, system.power, system.quit_vedant, system.set_volume, system.media_control,
+    system.set_brightness, system.system_status, system.run_command, system.read_clipboard,
+    # reminders, routines, briefings & memory
     reminders.set_reminder, reminders.list_reminders, reminders.cancel_reminder,
+    briefing.daily_briefing,
+    routines.run_routine, routines.list_routines, routines.save_routine, routines.delete_routine,
     memory.remember, memory.forget, memory.recall_conversation,
 ]
 

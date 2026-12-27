@@ -20,9 +20,22 @@ def _later(seconds: float, fn) -> None:
     threading.Timer(seconds, fn).start()
 
 
+def power_now(action: str) -> str:
+    """Internal helper for already-confirmed sleep/hibernate (e.g. phone UI confirmation)."""
+    a = action.lower().replace(" ", "_").replace("-", "_")
+    if a in ("sleep", "hibernate"):
+        state = "Hibernate" if a == "hibernate" else "Suspend"
+        cmd = ("Add-Type -AssemblyName System.Windows.Forms; "
+               f"[System.Windows.Forms.Application]::SetSuspendState('{state}', $false, $false)")
+        _later(4, lambda: _ps(cmd))
+        return f"Putting the laptop to {a} in 4 seconds."
+    return power(action)
+
+
 def power(action: str) -> str:
-    """Lock, sleep ("close my laptop"), shut down, restart or sign out. Shut down and restart
-    wait 30 seconds so they can be cancelled with action="cancel".
+    """Lock, sleep ("close my laptop"), shut down, restart or sign out. Sleep, hibernate,
+    shut down, restart and sign out ask for confirmation first. Shut down and restart wait
+    30 seconds so they can be cancelled with action="cancel".
 
     Args:
         action: lock, sleep, hibernate, shutdown, restart, sign_out or cancel.
@@ -34,11 +47,11 @@ def power(action: str) -> str:
         _later(2, lambda: subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"]))
         return "Locking the laptop."
     if a in ("sleep", "hibernate"):
-        state = "Hibernate" if a == "hibernate" else "Suspend"
-        cmd = ("Add-Type -AssemblyName System.Windows.Forms; "
-               f"[System.Windows.Forms.Application]::SetSuspendState('{state}', $false, $false)")
-        _later(4, lambda: _ps(cmd))
-        return f"Putting the laptop to {a} in 4 seconds."
+        label = "Hibernate" if a == "hibernate" else "Put"
+        q = f"{label} the laptop{' to sleep' if a == 'sleep' else ''}?"
+        if not ctx.ask_permission("power", q):
+            return "The user said no."
+        return power_now(a)
     if a == "cancel":
         r = subprocess.run(["shutdown", "/a"], capture_output=True, text=True, creationflags=NO_WINDOW)
         return "Cancelled the shutdown." if r.returncode == 0 else "There was no shutdown to cancel."
@@ -75,7 +88,8 @@ def set_volume(level: str) -> str:
     except ValueError:
         return "Give a number 0-100, or up, down, mute."
     pyautogui.press("volumedown", presses=50)  # each key press is 2%
-    pyautogui.press("volumeup", presses=n // 2)
+    if n > 0:
+        pyautogui.press("volumeup", presses=max(1, round(n / 2)))
     return f"Volume set to {n}%."
 
 
@@ -181,6 +195,17 @@ def read_clipboard() -> str:
 
     text = pyperclip.paste()
     return text[:6000] if text else "The clipboard is empty (or holds an image)."
+
+
+def quit_vedant() -> str:
+    """Close and exit the Vedant assistant itself (not the laptop). Asks the user first."""
+    fn = getattr(ctx, "quit", None)
+    if fn is None:
+        return "Vedant isn't running in background HUD mode right now."
+    if not ctx.ask_permission("power", "Quit Vedant?"):
+        return "The user said no, staying online."
+    _later(2, fn)
+    return "Shutting myself down in 2 seconds. See you later."
 
 
 def connect_phone() -> str:

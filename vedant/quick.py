@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from .tools import apps, reminders, system, weather
+from .context import ctx
+from .tools import apps, briefing, memory, reminders, routines, system, weather, web
 
 _FILLER = re.compile(r"\b(please|pls|plz|can you|could you|would you|for me|vedant|hey|yo|bro|"
                      r"real quick|right now|now)\b", re.I)
@@ -70,11 +71,34 @@ def _media(t: str) -> str | None:
 
 
 def _power(t: str) -> str | None:
+    if re.fullmatch(r"(?:cancel|abort|stop)(?: the)? (?:shutdown|restart)", t):
+        return system.power("cancel")
     if re.fullmatch(r"lock(?: the| my)?(?: laptop| computer| pc| screen)?", t):
         return system.power("lock")
     if re.fullmatch(r"(?:go to sleep|sleep|put (?:the |my )?(?:laptop|computer|pc) to sleep|"
                     r"close (?:the |my )?(?:laptop|computer|pc))", t):
         return system.power("sleep")
+    return None
+
+
+def _reminders_list(t: str) -> str | None:
+    if re.fullmatch(r"(?:list |show |check |what are )?(?:my |all )?reminders", t):
+        return reminders.list_reminders()
+    return None
+
+
+def _my_site(t: str) -> str | None:
+    m = re.fullmatch(r"(?:open|go to|show)(?: the| my)? (.+?)(?: website| site)?", t)
+    if not m or not ctx.settings:
+        return None
+    want = re.sub(r"[^a-z0-9]+", " ", m.group(1).lower()).strip()
+    if not want:
+        return None
+    for name, url in (ctx.settings.get("my_sites") or {}).items():
+        clean_name = re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+        if want == clean_name or (len(want) >= 4 and want in clean_name.split()):
+            web.open_website(url)
+            return f"Opening {name}."
     return None
 
 
@@ -128,7 +152,39 @@ def _weather(t: str) -> str | None:
     return f"In {city} it's {temp} degrees and {sky}{extra}."
 
 
-HANDLERS = (_time, _battery, _volume, _brightness, _media, _power, _timer, _weather, _close, _open)
+def _memory_local(t: str) -> str | None:
+    if re.fullmatch(r"(?:what do you (?:remember|know) about me|show my memory|list my memories)", t):
+        notes = memory.load_notes()
+        if not notes:
+            return "I don't have any saved facts about you yet. Tell me things about yourself and I'll remember."
+        shown = "; ".join(notes[:10])
+        more = f" (and {len(notes) - 10} more)" if len(notes) > 10 else ""
+        return f"Here's what I remember about you: {shown}{more}."
+    return None
+
+
+def _briefing(t: str) -> str | None:
+    if re.fullmatch(r"(?:good morning|morning briefing|daily briefing|brief me|give me (?:a |my )?briefing|"
+                    r"what's my day looking like|whats my day looking like)", t):
+        return briefing.daily_briefing()
+    return None
+
+
+def _routine(t: str) -> str | None:
+    m = re.fullmatch(r"(?:(?:start|run|activate|enable|turn on|switch to) )?(.+)", t)
+    if not m:
+        return None
+    cand = m.group(1).strip()
+    if cand in ("list routines", "my routines", "show routines"):
+        return routines.list_routines()
+    rname, _ = routines.match_routine(cand)
+    if rname:
+        return routines.run_routine(rname)
+    return None
+
+
+HANDLERS = (_time, _battery, _volume, _brightness, _media, _power, _timer,
+            _reminders_list, _memory_local, _briefing, _routine, _weather, _close, _my_site, _open)
 
 
 def handle(text: str) -> str | None:

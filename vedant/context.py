@@ -24,6 +24,7 @@ class Context:
         # set by "stop" / the stop hotkey / the phone's Stop button: long tasks (browser and
         # desktop agents) check it every step and stop
         self.cancel = threading.Event()
+        self.quit: Callable[[], None] | None = None
 
     def needs_confirm(self, kind: str) -> bool:
         if self.settings is None:

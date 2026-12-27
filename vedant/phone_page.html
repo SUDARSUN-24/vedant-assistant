@@ -245,18 +245,26 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
     try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); } catch (e) {}
   }
   const VIA = {voice: 'said out loud', typed: 'typed on laptop', phone: 'from phone', 'phone-speak': 'from phone'};
-  let first = true;
+  let first = true, pollTimer = null, polling = false;
+  function schedulePoll(ms) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(poll, ms);
+  }
   async function poll() {
+    if (polling) return;
+    polling = true;
+    clearTimeout(pollTimer);
     try {
       const r = await api('/api/state?after=' + after);
       if (r.status === 401 || r.status === 429) {
         $('sub').textContent = r.status === 429 ? 'Too many wrong keys. Wait a minute.' : 'This link is out of date: scan the QR code again.';
-        $('ring').className = 'ring off'; failing = 1; return setTimeout(poll, 5000);
+        $('ring').className = 'ring off'; failing = 1; polling = false; return schedulePoll(5000);
       }
       const s = await r.json();
       failing = 0;
       for (const msg of s.messages) {
-        after = Math.max(after, msg.id);
+        if (msg.id <= after) continue;
+        after = msg.id;
         if (msg.who === 'you') addMsg('you', msg.text, msg.t + (VIA[msg.via] ? ' · ' + VIA[msg.via] : ''));
         else if (msg.who === 'note') addMsg('note', msg.text);
         else { addMsg('vedant', msg.text, msg.t); if (!first) speakHere(msg.text); }
@@ -278,10 +286,12 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
       failing++;
       $('ring').className = 'ring off';
       $('sub').textContent = failing > 2 ? offlineText() : 'Reconnecting…';
+    } finally {
+      polling = false;
     }
-    setTimeout(poll, document.hidden ? 4000 : (busy ? 700 : 1300));
+    schedulePoll(document.hidden ? 4000 : (busy ? 700 : 1300));
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearTimeout(pollTimer); poll(); } });
   // ----- the laptop's battery: on battery it sleeps when the lid closes, and goes offline -----
   let warnedBattery = false;
   function showPower(p) {
@@ -649,7 +659,7 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
     soon();
   };
   function openView(which) {
-    src = which; shotErrors = 0;
+    src = which; shotErrors = 0; zoom = 1; $('zl').textContent = '1×';
     $('shot').classList.toggle('br', which === 'browser');
     $('shotImg').alt = which === 'browser' ? 'Vedant’s browser' : 'Laptop screen';
     $('shotImg').removeAttribute('src');

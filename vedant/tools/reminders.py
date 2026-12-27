@@ -82,14 +82,15 @@ def parse_when(when: str, now: datetime | None = None) -> datetime:
     w = when.strip().lower()
     if w.startswith("in "):
         parts = w[3:].split()
-        n = float(parts[0]) if parts[0].replace(".", "", 1).isdigit() else (1 if parts[0] in ("a", "an") else None)
-        unit = parts[1] if len(parts) > 1 else ""
-        if n is not None:
-            for key, delta in (("sec", timedelta(seconds=1)), ("min", timedelta(minutes=1)),
-                               ("hour", timedelta(hours=1)), ("hr", timedelta(hours=1)),
-                               ("day", timedelta(days=1)), ("week", timedelta(weeks=1))):
-                if unit.startswith(key):
-                    return now + delta * n
+        if len(parts) >= 2:
+            n = float(parts[0]) if parts[0].replace(".", "", 1).isdigit() else (1 if parts[0] in ("a", "an") else None)
+            unit = parts[1]
+            if n is not None:
+                for key, delta in (("sec", timedelta(seconds=1)), ("min", timedelta(minutes=1)),
+                                   ("hour", timedelta(hours=1)), ("hr", timedelta(hours=1)),
+                                   ("day", timedelta(days=1)), ("week", timedelta(weeks=1))):
+                    if unit.startswith(key):
+                        return now + delta * n
     dt = datetime.fromisoformat(when.strip())
     if dt.tzinfo is not None:
         dt = dt.astimezone().replace(tzinfo=None)

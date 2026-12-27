@@ -238,8 +238,8 @@ PROTECTED_PROCS = {"explorer.exe", "csrss.exe", "winlogon.exe", "svchost.exe", "
 def _windows():
     import pygetwindow as gw
 
-    return [w for w in gw.getAllWindows()
-            if w.title.strip() and w.title not in ("Program Manager", "Vedant HUD") and w.visible]
+    skip = {"Program Manager", "Vedant HUD", "Windows Input Experience", "Windows Widgets"}
+    return [w for w in gw.getAllWindows() if w.title.strip() and w.title not in skip and w.visible]
 
 
 def close_app(name: str) -> str:
@@ -250,21 +250,39 @@ def close_app(name: str) -> str:
     """
     import psutil
 
+    q_raw = name.strip().lower()
+    if not q_raw:
+        return "Give the name of the app to close."
     wins = _windows()
-    titles = [w.title for w in wins]
-    hit = process.extractOne(name, titles, scorer=fuzz.partial_ratio) if titles else None
-    if hit and hit[1] >= 85:
-        closed = [w for w in wins if fuzz.partial_ratio(name.lower(), w.title.lower()) >= 85]
-        for w in closed:
-            try:
-                w.close()
-            except Exception:
-                pass
-        return f"Closed {len(closed)} window(s): " + "; ".join(w.title for w in closed[:5])
-    q = name.lower().replace(" ", "")
-    exes = {p.info["name"] for p in psutil.process_iter(["name"])
-            if p.info["name"] and q in p.info["name"].lower().replace(" ", "")}
-    exes = {e for e in exes if e.lower() not in PROTECTED_PROCS}
+    titles_low = [w.title.lower() for w in wins]
+    if len(q_raw) >= 3:
+        hit = process.extractOne(q_raw, titles_low, scorer=fuzz.partial_ratio) if titles_low else None
+        if hit and hit[1] >= 85:
+            closed = [w for w in wins if fuzz.partial_ratio(q_raw, w.title.lower()) >= 85]
+            for w in closed:
+                try:
+                    w.close()
+                except Exception:
+                    pass
+            return f"Closed {len(closed)} window(s): " + "; ".join(w.title for w in closed[:5])
+    else:
+        closed = [w for w in wins if q_raw in re.findall(r"[a-z0-9]+", w.title.lower())]
+        if closed:
+            for w in closed:
+                try:
+                    w.close()
+                except Exception:
+                    pass
+            return f"Closed {len(closed)} window(s): " + "; ".join(w.title for w in closed[:5])
+    q = q_raw.replace(" ", "")
+    exes = set()
+    for p in psutil.process_iter(["name"]):
+        exe = p.info["name"]
+        if not exe or exe.lower() in PROTECTED_PROCS:
+            continue
+        stem = exe.lower().removesuffix(".exe").replace(" ", "")
+        if q == stem or (len(q) >= 4 and q in stem):
+            exes.add(exe)
     if not exes:
         return f"Nothing called {name} is open."
     for exe in exes:

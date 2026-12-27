@@ -16,7 +16,7 @@ the thinking, the web search and the screen reading.
 | **Live demo** | None: it runs on your own Windows laptop. Case study: https://sudasun.vercel.app/work/vedant |
 | **Stack** | Python 3.12, faster-whisper (speech and wake word, on the laptop), Silero VAD, Gemini API free tier, edge-tts, Playwright, Tkinter HUD, Tailscale for the phone link |
 | **Run it** | Windows only. Run `setup.ps1`, then double-click `Start-Vedant.bat`. See [Start](#start) |
-| **Tests** | `.\.venv\Scripts\python -m pytest` (146 tests). They use fakes for the microphone, Gemini and Tailscale, and run on GitHub Actions (windows-latest) for every push |
+| **Tests** | `.\.venv\Scripts\python -m pytest` (179 tests). They use fakes for the microphone, AI providers and Tailscale, and run on GitHub Actions (windows-latest) for every push |
 | **What I built** | I built all of it myself: the listening and wake word, the Gemini tools, the browser and desktop agents, the phone page and the tests |
 
 ![Vedant on a phone: a chat with the laptop, a yes/no card before it sends a LINE message, and a remote screen view of the laptop](docs/screenshots/vedant.webp)
@@ -25,7 +25,11 @@ the thinking, the web search and the screen reading.
 
 1. `powershell -ExecutionPolicy Bypass -File .\setup.ps1`. This installs everything, asks for
    your free Gemini key from https://aistudio.google.com/apikey, and runs a self-check.
-2. Double-click **Start-Vedant.bat**. A HUD appears top-right, plus a tray icon.
+2. Double-click **Start-Vedant.bat**. A tiny, translucent **Dynamic Island pill** appears at the
+   top-center of your screen (plus a tray icon)—it never steals focus from what you're working on,
+   expands cleanly when you talk or click it, and auto-collapses back into the pill afterwards.
+   Right-click the pill to enable **Quiet mode** (zero pop-ups on replies) or snap it to
+   top-center / bottom-right / top-right.
 3. Say **"Hey Vedant"**, wait for the beep, then speak. Or press **Ctrl+Alt+J**, or type in the HUD.
 
 **Ctrl+Alt+X** (or saying "Hey Vedant" while it talks) stops it talking. Right-click the HUD or
@@ -94,11 +98,19 @@ normal Chrome is untouched). It reads each page's buttons and text and works ste
 
 ## Memory
 
-Vedant remembers the conversation: the last 20 exchanges are saved in `data\history.json`
-and picked up again after a restart. Every exchange is also kept in
-`data\conversations.jsonl`, so you can ask "what was that game you recommended yesterday?".
-"New conversation" starts fresh, but old chats stay searchable. Delete those two files to
-wipe them. Facts you tell it ("remember I like horror games") go in `data\memory.json`.
+Vedant has a **100% local, private 3-layer memory** stored on your laptop (`data\memory.db`,
+SQLite + FTS5, plus `data\history.json` / `data\memory.json` / `data\conversations.jsonl`):
+
+1. **Live conversation + rolling summary:** The last 30 exchanges stay verbatim with compact
+   tool notes so long chats stay focused. Older turns roll into a local session summary instead
+   of being dropped, so Vedant still remembers what you started talking about 40+ turns ago.
+2. **Auto-learned personal profile:** Facts you mention naturally ("my name is ...", "I live in ...",
+   "my favorite game is ...", "my sister is ...") or save explicitly ("remember ...") are stored
+   locally with automatic deduplication and updates when preferences change.
+3. **Automatic FTS5 recall:** On every message, Vedant searches your local database in <2 ms and
+   pulls in the most relevant older chats and facts automatically. Ask "what do you remember
+   about me?" anytime (works even offline). Delete `data\memory.db`, `data\history.json`,
+   `data\memory.json` and `data\conversations.jsonl` to wipe everything.
 
 ## From your phone
 
@@ -170,9 +182,13 @@ under `"confirm"`.
 
 ## Privacy
 
-- Your voice is turned into text **on the laptop** (Whisper). Only the text goes to Gemini.
-- Screenshots go to Gemini **only** when you ask about the screen or ask it to click something.
-- Google's free tier may use that data to improve its products. Don't ask it to read screens
+- Your voice is turned into text **on the laptop** (Whisper), and your full memory database
+  (`data\memory.db`) stays **100% local on your laptop**.
+- A built-in **Local Privacy Shield** (`"privacy_redact": true`) automatically masks obvious
+  API keys, explicit passwords, and Luhn-valid payment card numbers on your laptop before text
+  is sent to any AI provider.
+- Screenshots go to vision models **only** when you ask about the screen or ask it to click something.
+- Free cloud tiers may use request data to improve their products. Don't ask it to read screens
   showing passwords or bank details.
 
 ## Settings (`config.json`)
@@ -180,6 +196,9 @@ under `"confirm"`.
 Copy `config.example.json` to `config.json` and change what you like:
 
 - `voice`: any Edge neural voice, e.g. `en-US-GuyNeural`, `en-GB-SoniaNeural`, `en-IN-PrabhatNeural`.
+- `offline_voice`: lightweight local Piper ONNX neural voice (`en_GB-alan-medium`, ~60 MB) used automatically when offline; set `"prefer_offline_voice": true` to use it even when online.
+- `routines`: custom one-command macros (e.g. `"coding mode"`, `"study mode"`, `"gaming mode"`, `"chill mode"`) that open apps/sites, adjust volume/brightness, and start timers instantly offline.
+- `city`: optional default city for daily briefings and weather (otherwise learned automatically from memory).
 - `whisper_model`: `base` is faster, `small` is the default, `medium` is more accurate but slower.
 - `whisper_language`: `en` by default (twice as fast, and it stops Thai-accented English being
   written out in Thai). Use `th` to talk to it in Thai, or `null` to auto-detect.
@@ -210,20 +229,33 @@ to `ALL_TOOLS` in `vedant/tools/__init__.py`. Gemini works out when to use it fr
 
 ## Instant commands (no internet, no quota)
 
-These are recognised and done immediately on the laptop, without asking Gemini:
-"open / close Spotify", "volume 30", "turn it up", "mute", "brightness 70", "pause",
-"next song", "lock my laptop", "close my laptop" (sleep), "what time is it", "battery",
-"set a timer for 10 minutes", "weather in Bangkok". Anything else goes to Gemini.
+These are recognised and done immediately on the laptop, without asking any AI:
+"open / close Spotify", "open my portfolio" (any site in `my_sites`), "coding mode" / "study mode" /
+"gaming mode" / "chill mode" (any saved routine), "good morning" / "daily briefing", "volume 30",
+"turn it up", "mute", "brightness 70", "pause", "next song", "lock my laptop", "close my laptop"
+(sleep), "cancel shutdown", "what time is it", "battery", "set a timer for 10 minutes",
+"what are my reminders", "what do you remember about me", "weather in Bangkok". Anything else goes
+to the AI brain.
 
-## Free Gemini limits
+## Free AI limits (multi-provider)
 
-Some free models allow only 20 requests a day, and one request can need 2-3 calls when Vedant
-uses tools. So `models` lists 8 models, each with its own free quota. When one runs out,
-Vedant rests it until the quota resets (midnight Pacific, 3 pm in Bangkok) and uses the next.
-Resting models are remembered in `data\gemini_rest.json`, so a restart doesn't spend calls
-finding out again.
-`python -m vedant --check` shows which models are ready. Only `gemini-2.5-flash` gets free
-Google Search, so it's kept for searches; when it's used up, searches go to DuckDuckGo.
+Some free Gemini models allow only 20 requests a day, and one request can need 2-3 calls when
+Vedant uses tools. Vedant chains **multiple 100% free cloud providers** with zero local LLM RAM/CPU
+weight:
+
+- **Gemini** (`GEMINI_API_KEY` from https://aistudio.google.com/apikey): 8-model free chain +
+  vision + free Google Search on `gemini-2.5-flash` (DuckDuckGo fallback when exhausted).
+- **Groq** (`GROQ_API_KEY` from https://console.groq.com/keys, optional, no credit card):
+  sub-second free text/tool models (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`,
+  `llama-3.3-70b-versatile`) with ~1,000+ free req/day. When set, Groq handles fast text/tool turns
+  first so Gemini's daily quota is saved for vision, browser/desktop tasks, and Google Search.
+- **OpenRouter** (`OPENROUTER_API_KEY` from https://openrouter.ai/keys, optional, no credit card):
+  uses `openrouter/free` to auto-route across available free text, tool, and vision models.
+- **Cerebras** (`CEREBRAS_API_KEY`, optional) or any `custom_providers` OpenAI-compatible endpoint.
+
+When any model runs out or is overloaded, Vedant rests it in `data\gemini_rest.json` and fails
+over to the next working model or provider automatically. Run `python -m vedant --check` to see
+which models are ready.
 
 ## Limits
 

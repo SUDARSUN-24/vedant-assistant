@@ -2,13 +2,25 @@
 from __future__ import annotations
 
 import json
+import re
 
+from ..memory_store import DEFAULT_STORE
 from ..settings import DATA
 
 PATH = DATA / "memory.json"
+_DEFAULT_PATH = PATH
+
+
+def _using_default_notes() -> bool:
+    return PATH == _DEFAULT_PATH
 
 
 def load_notes() -> list[str]:
+    if _using_default_notes():
+        DEFAULT_STORE.migrate_legacy(notes_path=PATH, log_path=LOG)
+        facts = DEFAULT_STORE.all_facts(limit=200)
+        if facts:
+            return facts
     try:
         return json.loads(PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -17,7 +29,9 @@ def load_notes() -> list[str]:
 
 def _save(notes: list[str]) -> None:
     PATH.parent.mkdir(parents=True, exist_ok=True)
-    PATH.write_text(json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp = PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(PATH)
 
 
 def remember(note: str) -> str:
@@ -27,6 +41,11 @@ def remember(note: str) -> str:
     Args:
         note: The fact, as a short sentence.
     """
+    if _using_default_notes():
+        DEFAULT_STORE.migrate_legacy(notes_path=PATH, log_path=LOG)
+        DEFAULT_STORE.add_fact(note)
+        _save(DEFAULT_STORE.all_facts(limit=200))
+        return f"I'll remember: {note}"
     notes = load_notes()
     if note not in notes:
         notes.append(note)
@@ -40,6 +59,11 @@ def forget(note: str) -> str:
     Args:
         note: Words from the fact to forget, or "everything".
     """
+    if _using_default_notes():
+        DEFAULT_STORE.migrate_legacy(notes_path=PATH, log_path=LOG)
+        n = DEFAULT_STORE.forget_facts(note)
+        _save(DEFAULT_STORE.all_facts(limit=200))
+        return f"Forgot all {n} things." if note.lower() == "everything" else f"Forgot {n} thing(s)."
     notes = load_notes()
     if note.lower() == "everything":
         _save([])
@@ -52,6 +76,7 @@ def forget(note: str) -> str:
 # ---------- past conversations ----------
 
 LOG = DATA / "conversations.jsonl"  # every exchange, kept for recall
+_DEFAULT_LOG = LOG
 
 
 def log_exchange(user: str, reply: str, source: str = "", tools: list[str] | None = None,
@@ -95,8 +120,18 @@ def recall_conversation(search: str = "", days: int = 30) -> str:
     """
     from datetime import datetime, timedelta
 
+    if LOG == _DEFAULT_LOG:
+        DEFAULT_STORE.migrate_legacy(notes_path=PATH, log_path=LOG)
+        rows = DEFAULT_STORE.search_exchanges(search, days=days, limit=12)
+        if rows:
+            rows.sort(key=lambda r: r["ts"])
+            return "\n".join(
+                f"[{r['ts'][:16].replace('T', ' ')}] user: {r['user_text'][:300]} | you: {r['reply_text'][:300]}"
+                for r in rows
+            )
     since = datetime.now().astimezone() - timedelta(days=max(1, days))
-    words = [w for w in search.lower().split() if len(w) > 2]
+    raw_words = [w for w in re.findall(r"[a-z0-9#+.]+", search.lower()) if w]
+    words = [w for w in raw_words if len(w) > 2] or raw_words
     hits = []
     for e in read_log():
         try:
@@ -105,7 +140,13 @@ def recall_conversation(search: str = "", days: int = 30) -> str:
         except (KeyError, ValueError):
             continue
         text = (e.get("user", "") + " " + e.get("reply", "") + " " + " ".join(e.get("tools", []))).lower()
-        score = sum(w in text for w in words) if words else 1
+        if words:
+            score = sum(
+                bool(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", text)) if len(w) <= 2 else (w in text)
+                for w in words
+            )
+        else:
+            score = 1
         if score:
             hits.append((score, e))
     if not hits:

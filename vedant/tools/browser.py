@@ -74,13 +74,15 @@ class _Worker:
     def __init__(self):
         self.q: queue.Queue = queue.Queue()
         self.thread: threading.Thread | None = None
+        self._lock = threading.Lock()
 
     def run(self, fn, *args, **kw):
         if threading.current_thread() is self.thread:
             return fn(*args, **kw)
-        if self.thread is None or not self.thread.is_alive():
-            self.thread = threading.Thread(target=self._loop, daemon=True, name="browser")
-            self.thread.start()
+        with self._lock:
+            if self.thread is None or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self._loop, daemon=True, name="browser")
+                self.thread.start()
         fut: concurrent.futures.Future = concurrent.futures.Future()
         self.q.put((fn, args, kw, fut))
         return fut.result()
@@ -685,6 +687,7 @@ class Task:
                 if bad >= 3:
                     return "I couldn't work out the next step on that page. " + self._so_far()
                 continue
+            bad = 0
             for i, step in enumerate(batch):
                 if i and ctx.cancel.is_set():
                     break
@@ -698,6 +701,8 @@ class Task:
                 if i < len(batch) - 1 and page.url != before:
                     self.steps.append(f"{label}. (the page changed, so the rest of that batch waits for a fresh look)")
                     break
+            if ctx.cancel.is_set():
+                return "Stopped, as you asked. " + self._so_far()
         return "That took too many steps, so I stopped. " + self._so_far()
 
     def _step(self, label: str, step: dict, obs: dict, page):

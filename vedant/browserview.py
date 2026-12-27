@@ -342,10 +342,11 @@ class BrowserView:
 
     def close_tab(self) -> None:
         with self.lock:
+            self._ensure()
             tabs = self.tabs()
             if len(tabs) <= 1:
                 raise ValueError("That's the last tab.")
-            gone = self.target
+            gone = self.target if any(t["id"] == self.target for t in tabs) else tabs[0]["id"]
             self._drop()
             urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/close/{gone}", timeout=3).close()
             self.target = next(t["id"] for t in tabs if t["id"] != gone)

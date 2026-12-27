@@ -6,6 +6,7 @@ sounddevice>=0.4.6
 numpy>=1.26
 scipy>=1.11
 edge-tts>=7.0
+piper-tts>=1.3  # lightweight local offline neural voice (reuses onnxruntime)
 miniaudio>=1.60
 mss>=9.0
 pillow>=10.0
@@ -22,4 +23,5 @@ ddgs>=9.0
 winotify>=1.1
 pytest>=8.0
 qrcode>=8.0  # QR code for connecting the phone
+websockets>=13.0  # Chrome DevTools websocket for the phone's Browser view
 playwright==1.55.0  # drives Vedant's own Chrome window (uses the installed Chrome, no browser download)
