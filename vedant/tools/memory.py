@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 import re
 
-from ..memory_store import DEFAULT_STORE
+from ..context import ctx
+from ..memory_store import DEFAULT_STORE, shield
 from ..settings import DATA
 
 PATH = DATA / "memory.json"
@@ -120,13 +121,16 @@ def recall_conversation(search: str = "", days: int = 30) -> str:
     """
     from datetime import datetime, timedelta
 
+    def clean(text: str) -> str:  # the answer goes to an AI provider: mask, then cut
+        return shield(text, ctx.settings)[:300]
+
     if LOG == _DEFAULT_LOG:
         DEFAULT_STORE.migrate_legacy(notes_path=PATH, log_path=LOG)
         rows = DEFAULT_STORE.search_exchanges(search, days=days, limit=12)
         if rows:
             rows.sort(key=lambda r: r["ts"])
             return "\n".join(
-                f"[{r['ts'][:16].replace('T', ' ')}] user: {r['user_text'][:300]} | you: {r['reply_text'][:300]}"
+                f"[{r['ts'][:16].replace('T', ' ')}] user: {clean(r['user_text'])} | you: {clean(r['reply_text'])}"
                 for r in rows
             )
     since = datetime.now().astimezone() - timedelta(days=max(1, days))
@@ -153,5 +157,5 @@ def recall_conversation(search: str = "", days: int = 30) -> str:
         return f"Nothing about {search!r} in the last {days} days." if search else "No past conversations saved yet."
     best = sorted(hits, key=lambda h: (h[0], h[1]["t"]), reverse=True)[:12]
     best.sort(key=lambda h: h[1]["t"])
-    return "\n".join(f"[{e['t'][:16].replace('T', ' ')}] user: {e['user'][:300]} | you: {e['reply'][:300]}"
+    return "\n".join(f"[{e['t'][:16].replace('T', ' ')}] user: {clean(e['user'])} | you: {clean(e['reply'])}"
                      for _, e in best)

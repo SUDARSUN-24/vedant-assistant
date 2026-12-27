@@ -64,10 +64,15 @@ _API_KEY_PATTERNS = [
     re.compile(r"\bxox[baprs]-[0-9A-Za-z\-]{15,}\b"),
     re.compile(r"\bBearer\s+[0-9A-Za-z_\-\.]{20,}\b"),
 ]
+# Also "password for Netflix is ...": saved notes are usually worded that way.
+_FOR_WHAT = r"(?:\s+(?:for|to|of|on)\s+[^.,;:=\n]{1,40}?)?"
 _PW_PATTERN = re.compile(
-    r"(\b(?:my\s+)?(?:password|passcode|pin\s+code|secret\s+key|api\s+key)\s*(?:is|=|:)\s*)([^\s,;]{4,})",
+    r"(\b(?:my\s+)?(?:password|passcode|pin\s+code|secret\s+key|api\s+key)" + _FOR_WHAT
+    + r"\s*(?:\bis\b|=|:)\s*)([^\s,;]{4,})",
     re.I,
 )
+# A bare "PIN" only counts with digits after it ("the pin is broken" is not a secret).
+_PIN_PATTERN = re.compile(r"(\bpin" + _FOR_WHAT + r"\s*(?:\bis\b|=|:)\s*)(\d{4,8})\b", re.I)
 _CARD_CANDIDATE = re.compile(r"(?<!\d)(?:\d[ \-]?){13,19}(?!\d)")
 
 
@@ -94,6 +99,7 @@ def redact_secrets(text: str) -> str:
     for pat in _API_KEY_PATTERNS:
         out = pat.sub("[REDACTED_KEY]", out)
     out = _PW_PATTERN.sub(r"\1[REDACTED_SECRET]", out)
+    out = _PIN_PATTERN.sub(r"\1[REDACTED_SECRET]", out)
 
     def _mask_card(m: re.Match) -> str:
         raw = m.group(0)
@@ -102,6 +108,15 @@ def redact_secrets(text: str) -> str:
 
     out = _CARD_CANDIDATE.sub(_mask_card, out)
     return out
+
+
+def shield(text: str, settings=None) -> str:
+    """`redact_secrets`, unless the user turned "privacy_redact" off. Use it on anything from
+    memory that goes to an AI provider, and before cutting the text short: half a key no
+    longer looks like a key."""
+    if settings is not None and not settings.get("privacy_redact", True):
+        return text
+    return redact_secrets(text)
 
 
 # ------------------------------------------------------------------ Local Auto-Learning
@@ -471,9 +486,10 @@ class MemoryStore:
 
     # ----- automatic relevant-memory context for every turn -----
     def relevant_context(self, query: str, exclude_users: set[str] | None = None,
-                         limit_facts: int = 5, limit_exchanges: int = 4) -> str:
+                         limit_facts: int = 5, limit_exchanges: int = 4, clean=redact_secrets) -> str:
         """Return a short, token-light memory block of past exchanges/facts relevant to
-        `query`, excluding messages already present in the live conversation window."""
+        `query`, excluding messages already present in the live conversation window.
+        `clean` masks secrets, because this block is sent to an AI provider."""
         if not (query or "").strip():
             return ""
         excluded = {u.strip().lower() for u in (exclude_users or set()) if u}
@@ -484,10 +500,10 @@ class MemoryStore:
         facts = self.search_facts(query, limit=limit_facts)
         lines: list[str] = []
         if facts:
-            lines.append("Matching facts about user: " + "; ".join(facts))
+            lines.append("Matching facts about user: " + "; ".join(clean(f) for f in facts))
         for e in exchanges:
             when = e["ts"][:16].replace("T", " ")
-            lines.append(f"[{when}] User: {e['user_text'][:140]} | Vedant: {e['reply_text'][:140]}")
+            lines.append(f"[{when}] User: {clean(e['user_text'])[:140]} | Vedant: {clean(e['reply_text'])[:140]}")
         block = "\n".join(lines)
         return block[:1000]
 

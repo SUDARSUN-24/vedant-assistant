@@ -15,6 +15,8 @@ from .tools.memory import load_notes
 log = logging.getLogger("vedant.brain")
 
 MAX_STEPS = 10
+# Tools whose answers come from what the user saved or said before: masked before they're sent.
+MEMORY_TOOLS = {"remember", "forget", "recall_conversation", "daily_briefing", "set_reminder", "list_reminders"}
 _PROJ_CACHE: dict = {"key": None, "t": 0.0, "items": []}
 
 
@@ -131,6 +133,12 @@ class Brain:
             self.memory_store = None
         self._load()
 
+    def _private(self, text: str) -> str:
+        """Mask passwords, keys and card numbers in text that is about to go to an AI provider."""
+        from .memory_store import shield
+
+        return shield(text, self.s)
+
     def _load(self) -> None:
         """Pick up the conversation where it left off before Vedant was restarted."""
         import json
@@ -146,9 +154,10 @@ class Brain:
         for d in saved[-self.s.history_turns:]:
             try:
                 when = datetime.fromisoformat(d["t"]).strftime("%a %d %b %H:%M")
-                user = f"[said earlier, {when}] {d['user']}"
+                user = self._private(f"[said earlier, {when}] {d['user']}")
+                memo = self._private(d["memo"])  # saved before masking existed, or edited by hand
                 self.turns.append([types.Content(role="user", parts=[types.Part.from_text(text=user)]),
-                                   types.Content(role="model", parts=[types.Part.from_text(text=d["memo"])])])
+                                   types.Content(role="model", parts=[types.Part.from_text(text=memo)])])
                 self._saved.append(d)
             except (KeyError, ValueError, TypeError):
                 continue
@@ -185,7 +194,8 @@ class Brain:
         summary = self.memory_store.get_session_summary() if self.memory_store is not None else None
         extra_notes = self.memory_store.all_facts(limit=100) if self.memory_store is not None else None
         return types.GenerateContentConfig(
-            system_instruction=system_prompt(self.s, session_summary=summary, extra_notes=extra_notes),
+            # saved facts and the summary are in here, so the whole prompt is masked
+            system_instruction=self._private(system_prompt(self.s, session_summary=summary, extra_notes=extra_notes)),
             tools=ALL_TOOLS,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             temperature=0.7,
@@ -196,7 +206,7 @@ class Brain:
         from google.genai import types
 
         from . import quick
-        from .memory_store import extract_events, extract_facts, redact_secrets
+        from .memory_store import extract_events, extract_facts
 
         fast = quick.handle(text)
         if fast:  # simple command, already done locally: instant and free
@@ -217,7 +227,7 @@ class Brain:
                 self.memory_store.add_fact(ev, category="event", key_hint=f"event:{ev.lower()[:32]}")
         history = [c for turn in self.turns for c in turn]
         tool_log: list[str] = []
-        prompt = redact_secrets(text) if self.s.get("privacy_redact", True) else text
+        prompt = self._private(text)
         if source.startswith("phone"):
             prompt = ("[Sent from the user's phone: they may not be at the laptop, so describe what "
                       "you see or did instead of pointing at the screen.] " + prompt)
@@ -226,16 +236,16 @@ class Brain:
             result = run_tool("remember", {"note": fact})
             if on_tool:
                 on_tool("remember", {"note": fact})
-            tool_log.append(f"remember({fact!r}) -> {result}")
-            prompt = f"{prompt}\n[Note: already saved to memory: {fact}. Just acknowledge it briefly.]"
+            tool_log.append(self._private(f"remember({fact!r}) -> {result}"))
+            prompt = f"{prompt}\n[Note: already saved to memory: {self._private(fact)}. Just acknowledge it briefly.]"
         if upcoming_events:
             prompt = (f"{prompt}\n[Proactive note: user mentioned an upcoming event "
-                      f"({'; '.join(upcoming_events)}). Saved to local memory; naturally offer once "
+                      f"({self._private('; '.join(upcoming_events))}). Saved to local memory; naturally offer once "
                       "to set a reminder for it if helpful.]")
         # Auto-recall relevant past exchanges & facts from local SQLite FTS5 (<2 ms)
         if self.memory_store is not None:
             recent_users = {d.get("user", "") for d in self._saved}
-            recalled = self.memory_store.relevant_context(text, exclude_users=recent_users)
+            recalled = self.memory_store.relevant_context(text, exclude_users=recent_users, clean=self._private)
             if recalled:
                 prompt = f"[Relevant local memory (private, on-device):\n{recalled}]\n\n{prompt}"
         turn = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
@@ -260,8 +270,10 @@ class Brain:
                 if on_tool:
                     on_tool(call.name, args)
                 result = run_tool(call.name, args)
+                if call.name in MEMORY_TOOLS:
+                    result = self._private(result)
                 log.info("-> %s", result[:300])
-                tool_log.append(f"{call.name}({args}) -> {result[:200]}")
+                tool_log.append(self._private(f"{call.name}({args}) -> ") + self._private(result)[:200])
                 parts.append(types.Part.from_function_response(name=call.name, response={"result": result}))
             turn.append(types.Content(role="user", parts=parts))
         else:
@@ -274,10 +286,9 @@ class Brain:
         """Remember the request as plain text plus a compact tool note. Keeping tool notes
         concise prevents noisy tool dumps from crowding out earlier conversation context."""
         from google.genai import types
-        from .memory_store import redact_secrets
 
-        raw_user = original or user_text
-        clean_user = redact_secrets(raw_user) if self.s.get("privacy_redact", True) else raw_user
+        clean_user = self._private(original or user_text)
+        reply = self._private(reply)  # kept in the chat history, which is sent with every request
         # Keep stored tool note compact (220 chars) so recent turns stay crisp and focused.
         memo = reply + ("\n[tools used: " + "; ".join(tool_log)[:220] + "]" if tool_log else "")
         self.turns.append([types.Content(role="user", parts=[types.Part.from_text(text=clean_user)]),
@@ -291,7 +302,7 @@ class Brain:
             if self.memory_store is not None:
                 for item in rolled:
                     prev_reply = item["memo"].split("\n[tools used:", 1)[0]
-                    self.memory_store.append_session_summary(item["user"], prev_reply)
+                    self.memory_store.append_session_summary(self._private(item["user"]), self._private(prev_reply))
             self._saved = self._saved[-limit:]
         self.turns = self.turns[-limit:]
         self._save()

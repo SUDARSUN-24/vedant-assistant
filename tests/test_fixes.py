@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -511,6 +512,121 @@ def test_brain_rolling_summary_auto_recall_and_privacy_shield(tmp_path):
     b.ask("What else?")
     assert "Earlier in this conversation" in seen_systems[-1]
     assert "Chiang Mai" in seen_systems[-1]
+
+
+SECRETS = ("hunter2222", "tiger7777", "4821", "4111 1111 1111 1111", "AIzaSyD1234567890abcdefghijk123456")
+
+
+def _spy_brain(tmp_path, replies=None, **settings):
+    """A Brain whose fake model records everything that would leave the laptop."""
+    from google.genai import types
+    from vedant.brain import Brain
+    from vedant.memory_store import MemoryStore
+
+    sent, queue = [], list(replies or [])
+
+    class Models:
+        def generate_content(self, model, contents, config):
+            sent.append(str(config.system_instruction) + "\n" + "\n".join(str(c) for c in contents))
+            part = queue.pop(0) if queue else types.Part.from_text(text="Okay.")
+            calls = [part.function_call] if part.function_call else []
+            return SimpleNamespace(candidates=[SimpleNamespace(content=types.Content(role="model", parts=[part]))],
+                                   function_calls=calls, text=part.text)
+
+    ms = MemoryStore(tmp_path / "memory.db")
+    return Brain(Settings(dict(DEFAULTS, **settings)), SimpleNamespace(models=Models()), memory_store=ms), ms, sent
+
+
+def _fill_with_secrets(ms):
+    ms.add_fact("My wifi password is hunter2222")
+    ms.add_fact("Password for Netflix is tiger7777")
+    ms.add_fact("My bank PIN is 4821")
+    ms.log_exchange("my card is 4111 1111 1111 1111 for the Netflix bill", "Saved the Netflix card.")
+    # The key starts just before the 140-character cut: masking after the cut would leak half of it.
+    ms.log_exchange("Netflix " + "x" * 110 + " AIzaSyD1234567890abcdefghijk123456", "ok")
+    ms.append_session_summary("the api key is AIzaSyD1234567890abcdefghijk123456", "ok")
+
+
+def test_saved_memories_are_masked_before_they_reach_the_ai(tmp_path, monkeypatch):
+    monkeypatch.setattr("vedant.brain.load_notes", lambda: ["Passcode: hunter2222"])
+    b, ms, sent = _spy_brain(tmp_path)
+    _fill_with_secrets(ms)
+    b.ask("what did I say about Netflix and my bank?")
+    assert "Netflix" in sent[-1] and "Relevant local memory" in sent[-1]  # memory still reaches the model
+    assert "[REDACTED_SECRET]" in sent[-1] and "[REDACTED_CARD]" in sent[-1]
+    for secret in SECRETS + ("AIzaSyD",):
+        assert secret not in sent[-1]
+    # Nothing is lost on the laptop itself.
+    assert "My bank PIN is 4821" in ms.all_facts()
+
+
+def test_remembered_secret_stays_out_of_this_and_later_requests(tmp_path, monkeypatch):
+    saved = []
+    monkeypatch.setattr("vedant.brain.load_notes", lambda: [])
+    monkeypatch.setattr("vedant.brain.run_tool", lambda name, args: saved.append(args["note"]) or f"I'll remember: {args['note']}")
+    b, _, sent = _spy_brain(tmp_path)
+    b.ask("remember that my wifi password is hunter2222")
+    b.ask("thanks, tell me a joke")
+    assert saved == ["My wifi password is hunter2222"]  # the real one is kept locally
+    assert len(sent) == 2 and not any("hunter2222" in s for s in sent)
+
+
+def test_memory_tool_answers_and_local_replies_are_masked(tmp_path, monkeypatch):
+    from google.genai import types
+    from vedant import quick
+
+    monkeypatch.setattr("vedant.brain.load_notes", lambda: [])
+    monkeypatch.setattr("vedant.brain.run_tool", lambda name, args: "user: my pin is 4821 | you: ok")
+    call = types.Part.from_function_call(name="recall_conversation", args={"search": "pin"})
+    b, _, sent = _spy_brain(tmp_path, replies=[call])
+    b.ask("look up what I told you last week")
+    assert len(sent) == 2 and "4821" not in sent[-1] and "[REDACTED_SECRET]" in sent[-1]
+    # "What do you remember about me" is answered on the laptop, in full, but the answer joins the history.
+    monkeypatch.setattr(quick.memory, "load_notes", lambda: ["My wifi password is hunter2222"])
+    assert "hunter2222" in b.ask("what do you remember about me")
+    b.ask("tell me a joke")
+    assert "hunter2222" not in sent[-1]
+
+
+def test_history_saved_before_masking_is_masked_when_loaded(tmp_path, monkeypatch):
+    from vedant.brain import Brain
+
+    monkeypatch.setattr("vedant.brain.load_notes", lambda: [])
+    f = tmp_path / "history.json"
+    f.write_text(json.dumps([{"t": "2026-12-20T10:00:00+07:00", "user": "my password is hunter2222",
+                              "memo": "ok\n[tools used: remember('My bank PIN is 4821')]"}]), encoding="utf-8")
+    spy, ms, sent = _spy_brain(tmp_path)
+    b = Brain(spy.s, spy.client, history_file=f, memory_store=ms)
+    b.ask("tell me a joke")
+    assert "said earlier" in sent[-1] and "hunter2222" not in sent[-1] and "4821" not in sent[-1]
+
+
+def test_recall_conversation_masks_before_cutting(tmp_path, monkeypatch):
+    from vedant.memory_store import MemoryStore
+    from vedant.tools import memory
+
+    ms = MemoryStore(tmp_path / "memory.db")
+    ms.log_exchange("Netflix " + "x" * 270 + " AIzaSyD1234567890abcdefghijk123456", "your pin is 4821")
+    monkeypatch.setattr(memory, "DEFAULT_STORE", ms)
+    monkeypatch.setattr(memory, "PATH", tmp_path / "memory.json")
+    monkeypatch.setattr(ms, "migrate_legacy", lambda **kw: None)
+    ctx.settings = Settings(dict(DEFAULTS))
+    out = memory.recall_conversation("Netflix")
+    assert "Netflix" in out and "AIza" not in out and "4821" not in out
+
+
+def test_masking_can_be_turned_off_and_leaves_normal_text_alone(tmp_path, monkeypatch):
+    from vedant.brain import system_prompt
+    from vedant.memory_store import redact_secrets
+
+    monkeypatch.setattr("vedant.brain.load_notes", lambda: [])
+    b, ms, sent = _spy_brain(tmp_path, privacy_redact=False)
+    ms.add_fact("My wifi password is hunter2222")
+    b.ask("tell me a joke")
+    assert "hunter2222" in sent[-1]
+    for text in ("the pin is broken", "pin 3 tabs", "I forgot my password", "Lives in Bangkok",
+                 "my order is 12345", "meet me at 4821 Sukhumvit", system_prompt(b.s)):
+        assert redact_secrets(text) == text
 
 
 def test_offline_memory_quick_command(monkeypatch):

@@ -16,7 +16,7 @@ the thinking, the web search and the screen reading.
 | **Live demo** | None: it runs on your own Windows laptop. Case study: https://sudasun.vercel.app/work/vedant |
 | **Stack** | Python 3.12, faster-whisper (speech and wake word, on the laptop), Silero VAD, Gemini API free tier, edge-tts, Playwright, Tkinter HUD, Tailscale for the phone link |
 | **Run it** | Windows only. Run `setup.ps1`, then double-click `Start-Vedant.bat`. See [Start](#start) |
-| **Tests** | `.\.venv\Scripts\python -m pytest` (179 tests). They use fakes for the microphone, AI providers and Tailscale, and run on GitHub Actions (windows-latest) for every push |
+| **Tests** | `.\.venv\Scripts\python -m pytest` (185 tests). They use fakes for the microphone, AI providers and Tailscale, and run on GitHub Actions (windows-latest) for every push |
 | **What I built** | I built all of it myself: the listening and wake word, the Gemini tools, the browser and desktop agents, the phone page and the tests |
 
 ![Vedant on a phone: a chat with the laptop, a yes/no card before it sends a LINE message, and a remote screen view of the laptop](docs/screenshots/vedant.webp)
@@ -185,8 +185,10 @@ under `"confirm"`.
 - Your voice is turned into text **on the laptop** (Whisper), and your full memory database
   (`data\memory.db`) stays **100% local on your laptop**.
 - A built-in **Local Privacy Shield** (`"privacy_redact": true`) automatically masks obvious
-  API keys, explicit passwords, and Luhn-valid payment card numbers on your laptop before text
-  is sent to any AI provider.
+  API keys, passwords, PINs, and Luhn-valid payment card numbers on your laptop before they reach
+  an AI provider: in what you say, in saved facts, and in older chats that Vedant recalls. It
+  goes by wording ("my password is ..."), so it can miss unusual phrasing, and it does not mask
+  web pages or screenshots.
 - Screenshots go to vision models **only** when you ask about the screen or ask it to click something.
 - Free cloud tiers may use request data to improve their products. Don't ask it to read screens
   showing passwords or bank details.
