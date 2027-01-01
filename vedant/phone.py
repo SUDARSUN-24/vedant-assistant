@@ -197,21 +197,21 @@ class PhoneLink:
             msgs = [m for m in self.messages if m["id"] > after][-60:]
             pend = self.pending
         return {"name": self.name, "state": self.state, "status": self.status, "messages": msgs,
-                "confirm": {k: pend[k] for k in ("id", "question", "detail")} if pend else None,
+                "confirm": {k: pend[k] for k in ("id", "question", "detail", "voice")} if pend else None,
                 "power": power()}
 
     # ----- yes / no from the phone -----
-    def ask_confirm(self, question: str, detail: str, callback) -> str:
-        """Show a yes/no on the phone; callback(bool) runs when it's answered."""
+    def ask_confirm(self, question: str, detail: str, callback, voice: bool = False) -> str:
+        """Show a yes/no on the phone; callback(bool) runs when it's answered. voice: a tap can only say no."""
         cid = secrets.token_hex(4)
         with self._lock:
-            self.pending = {"id": cid, "question": question, "detail": detail, "cb": callback}
+            self.pending = {"id": cid, "question": question, "detail": detail, "voice": voice, "cb": callback}
         return cid
 
     def answer(self, cid: str, yes: bool) -> bool:
         with self._lock:
             pend = self.pending
-            if not pend or pend["id"] != cid:
+            if not pend or pend["id"] != cid or (yes and pend["voice"]):
                 return False
             self.pending = None
         pend["cb"](bool(yes))

@@ -26,6 +26,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "env": "GROQ_API_KEY",
         "headers": {},
+        "small": True,  # tight free size limit: gets the short request (light.py) and short tool notes
     },
     "openrouter": {
         "url": "https://openrouter.ai/api/v1/chat/completions",
@@ -181,6 +182,19 @@ def function_to_openai_tool(fn) -> dict[str, Any]:
     }
 
 
+def _short_tool(tool: dict[str, Any]) -> dict[str, Any]:
+    fn = tool["function"]
+    fn["description"] = fn["description"][:170]
+    for prop in fn["parameters"]["properties"].values():
+        if "description" in prop:
+            prop["description"] = prop["description"][:80]
+    return tool
+
+
+def is_small(provider: str, settings=None) -> bool:
+    return bool((provider_config(provider, settings) or {}).get("small"))
+
+
 # ------------------------------------------------------------------ Gemini Content -> OpenAI messages
 def has_image(contents) -> bool:
     if isinstance(contents, str):
@@ -287,7 +301,11 @@ _THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", re.S | re.I)
 
 
 def _strip_think(text: str) -> str:
-    return _THINK_BLOCK.sub("", text or "").strip()
+    """Drop a model's private reasoning. Some leave out the opening tag, or put the answer before it."""
+    text = _THINK_BLOCK.sub("", text or "")
+    before, tag, after = text.partition("</think>")
+    text = (after if after.strip() else before) if tag else text
+    return text.partition("<think>")[0].strip()
 
 
 def _parse_retry_after(headers) -> float | None:
@@ -329,7 +347,14 @@ def generate_openai_compat(provider: str, model: str, contents, config=None, set
             callables = [t for t in tools if callable(t)]
             if callables:
                 payload["tools"] = [function_to_openai_tool(fn) for fn in callables]
+                if cfg.get("small"):
+                    payload["tools"] = [_short_tool(t) for t in payload["tools"]]
                 payload["tool_choice"] = "auto"
+    if "qwen" in model and provider == "groq":
+        # Free Groq lets this one write 1,000 words-pieces a minute and refuses a request that might go over.
+        payload["max_completion_tokens"] = 500
+    if "gpt-oss" in model:
+        payload["reasoning_effort"] = "low"  # someone is waiting for a spoken answer
 
     headers = {"Content-Type": "application/json", "User-Agent": "vedant-assistant/2"}
     if key:

@@ -97,7 +97,13 @@ class _Worker:
 
 
 WORKER = _Worker()
-_b: dict = {"pw": None, "browser": None, "page": None}
+_b: dict = {"pw": None, "browser": None, "page": None, "on": None}
+
+
+def _screen():
+    """Vedant's own full screen, where tasks work now. None = use a Chrome window, as before."""
+    st = ctx.stage
+    return st if st is not None and st.wait_ready(15) else None
 
 
 def chrome_path() -> str | None:
@@ -136,30 +142,79 @@ def _launch(url: str = "about:blank") -> None:
 
 
 def _connect():
-    br = _b["browser"]
-    if br is not None and br.is_connected():
+    st = _screen()
+    br, port = _b["browser"], st.port if st else CDP_PORT
+    if br is not None and br.is_connected() and _b["on"] in (port, None):
         return br
-    if not _cdp_up():
+    if st is None and not _cdp_up():
         _launch()
     if _b["pw"] is None:
         from playwright.sync_api import sync_playwright
 
         _b["pw"] = sync_playwright().start()
-    br = _b["pw"].chromium.connect_over_cdp(f"http://127.0.0.1:{CDP_PORT}", timeout=15_000)
-    _b["browser"] = br
-    for c in br.contexts:
+    br = _b["pw"].chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=15_000)
+    _b.update(browser=br, on=port, page=None)
+    for c in br.contexts if st is None else ():
         c.on("page", lambda p: _b.update(page=p))  # follow links that open a new tab
     return br
 
 
 def _usable(p) -> bool:
     try:
-        return not p.is_closed() and not p.url.startswith(("devtools://", "chrome-extension://"))
+        return not p.is_closed() and not p.url.startswith(("devtools://", "chrome-extension://", "https://vedant.screen"))
     except Exception:
         return False
 
 
-def current_page():
+def _target(page) -> str:
+    s = page.context.new_cdp_session(page)
+    try:
+        return s.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+    finally:
+        s.detach()
+
+
+def _screen_page(st, new: bool):
+    """The tab to work in: the one that's open in front, or a new one so nothing of the user's is replaced."""
+    context = _connect().contexts[0]
+    st.show()
+    mine = _b["page"] if _b["page"] is not None and _usable(_b["page"]) else None
+    if new and mine is not None:
+        st.ask("tab", id=st.tab_of(_target(mine)))
+        return mine
+    tid = 0 if new else st.active
+    tid = tid or st.open("about:blank")
+    want, end, old = st.target(tid), time.monotonic() + 8, None
+    fresh = time.monotonic() + 1.2
+    while time.monotonic() < end:
+        hit = next((p for p in context.pages if _usable(p) and _target(p) == want), None)
+        if hit is not None:
+            _b["page"] = hit
+            if old is not None:
+                old.close()  # only lets go of the connection
+            return hit
+        time.sleep(0.1)
+        if old is None and time.monotonic() > fresh:  # tabs that a link opened only turn up on a new connection
+            old, _b["browser"] = _b["browser"], None
+            context = _connect().contexts[0]
+    raise RuntimeError("the new tab on my screen didn't open")
+
+
+def _followed(page):
+    """A click opened a new tab on Vedant's screen: go on in that one."""
+    st = ctx.stage
+    if st is None or not st.ready or _b["on"] != st.port:
+        return page
+    if st.active and st.target(st.active) != _target(page):
+        return _screen_page(st, new=False)
+    return page
+
+
+def current_page(new: bool = False):
+    """new: about to go somewhere else, so don't take over the page the user has open."""
+    st = _screen()
+    if st is not None:
+        return _screen_page(st, new)
     br = _connect()
     context = br.contexts[0] if br.contexts else br.new_context()
     page = _b["page"]
@@ -447,6 +502,13 @@ def is_enter(keys: str) -> bool:
                                                      "ctrl+enter", "meta+enter", "numpadenter")
 
 
+def named_button(question: str, label: str) -> str:
+    """The AI writes the question itself. If the button deletes something and the question doesn't say so, say it."""
+    if ctx.spoken_checks("send", f"Click {label}?") and not ctx.spoken_checks("send", question):
+        return f"{question.rstrip('? ')}, with the button {label}?"
+    return question
+
+
 def needs_ok(step: dict, element: dict | None, focus: str, host: str, ai_ok: bool) -> str | None:
     """The yes/no question to ask before this step, or None when it can just run.
 
@@ -474,7 +536,7 @@ def needs_ok(step: dict, element: dict | None, focus: str, host: str, ai_ok: boo
     if not question:
         what = f'click "{label}"' if act == "click" else "send what's typed" if enters else act
         question = f"On {host or 'this page'}, {what}?"
-    return question
+    return named_button(question, label if act == "click" else "")
 
 
 def _keys(keys: str) -> str:
@@ -551,7 +613,8 @@ def act(page, step: dict, obs: dict) -> tuple[str, object]:
                 loc.click(timeout=3000, force=True)
             except Exception as e:
                 return f"Couldn't click [{ref}]: {str(e).splitlines()[0][:120]}", page
-        return f'Clicked [{ref}] "{it["label"]}".', page
+        page.wait_for_timeout(250)
+        return f'Clicked [{ref}] "{it["label"]}".', _followed(page)
     if a == "type":
         text = str(step.get("text", ""))
         try:
@@ -607,7 +670,8 @@ def act(page, step: dict, obs: dict) -> tuple[str, object]:
             new = pages[int(step.get("index", 0))]
         except (ValueError, TypeError, IndexError):
             return "No tab with that number.", page
-        new.bring_to_front()
+        st = ctx.stage
+        st.ask("tab", id=st.tab_of(_target(new))) if st is not None and st.ready and _b["on"] == st.port else new.bring_to_front()
         _b["page"] = new
         return f"Switched to tab {step.get('index')}.", new
     return f"Unknown action {a!r}.", page
@@ -658,8 +722,8 @@ class Task:
                 + (f"\n\n{extra}" if extra else "") + "\n\nYour next action (JSON):")
 
     def run(self) -> str:
-        page = self.page or current_page()
         url = safe_url(self.start_url)
+        page = self.page or current_page(new=bool(url))
         if url:
             try:
                 page.goto(url, wait_until="domcontentloaded", timeout=30_000)
@@ -770,6 +834,18 @@ def _short(step: dict) -> str:
     return json.dumps(keep, ensure_ascii=False)[:200]
 
 
+def _again(go):
+    """Run it, and once more in a new window if the user closed the old one."""
+    try:
+        return WORKER.run(go)
+    except Exception as e:
+        if not re.search(r"\bclosed\b|disconnected|ECONNREFUSED", str(e)):
+            raise
+        log.info("my browser window was closed, opening it again")
+        _b.update(browser=None, page=None)
+        return WORKER.run(go)
+
+
 def _run(goal: str, start_url: str = "", ai_ok: bool = False) -> str:
     ctx.cancel.clear()
 
@@ -777,7 +853,7 @@ def _run(goal: str, start_url: str = "", ai_ok: bool = False) -> str:
         return Task(goal, start_url, ai_ok).run()
 
     try:
-        return WORKER.run(go)
+        return _again(go)
     except Exception as e:
         log.exception("browser task failed")
         _b["browser"] = None  # reconnect next time
@@ -786,7 +862,7 @@ def _run(goal: str, start_url: str = "", ai_ok: bool = False) -> str:
 
 # ---------------------------------------------------------------------------- the tools
 def browser_task(task: str, start_url: str = "") -> str:
-    """Do a task on a website for the user in Vedant's own Chrome window, which stays logged in
+    """Do a task on a website for the user on Vedant's own screen, which stays logged in
     to their accounts. Use it for anything that needs several clicks or typing on a site:
     "add a card 'Buy milk' to my To Do list on Trello", "check my Gmail for the flight email",
     "find the cheapest iPhone 16 on Shopee", "fill in this form", "post this on X".
@@ -802,15 +878,43 @@ def browser_task(task: str, start_url: str = "") -> str:
     return _run(task, start_url)
 
 
-def ask_ai(prompt: str, service: str = "claude") -> str:
+# An address that opens a new chat with the prompt already in the box.
+AI_WRITE = {"claude": "https://claude.ai/new?q=", "chatgpt": "https://chatgpt.com/?q="}
+
+
+def _write_to(key: str, prompt: str) -> str:
+    """Open the AI with the prompt in the box, for the user to send."""
+    from urllib.parse import quote
+
+    import pyperclip
+
+    from . import page, web
+
+    name = {"chatgpt": "ChatGPT", "deepseek": "DeepSeek"}.get(key, key.capitalize())
+    filled = key in AI_WRITE and len(quote(prompt)) < 6000
+    web.open_website(AI_WRITE[key] + quote(prompt) if filled else AI_SITES[key])
+    if filled:
+        start = re.sub(r"\W+", "", prompt)[:24].lower()
+        end = time.monotonic() + 9
+        while time.monotonic() < end and not ctx.cancel.is_set():
+            time.sleep(0.6)
+            hwnd = page._window()
+            if hwnd and any(start in re.sub(r"\W+", "", c.name).lower() for c in page._read(hwnd, 0)[1]):
+                return f"{name} is open with your prompt written in. " + ("It sends by itself." if key == "chatgpt" else "Press Enter to send it.")
+    pyperclip.copy(prompt)
+    return f"I opened {name} and copied your prompt. If the box is empty, click it and press Control V."
+
+
+def ask_ai(prompt: str, service: str = "claude", just_write: bool = False) -> str:
     """Ask another AI chatbot (Claude, ChatGPT, Gemini, Perplexity, Copilot, DeepSeek, Grok,
-    Mistral) in Vedant's browser, using the user's own account there, and get its answer back.
-    Use when the user says "ask Claude ...", "open ChatGPT and type ...", "send this to Gemini".
+    Mistral), using the user's own account there. "Ask Claude ..." gets its answer back, in Vedant's own browser.
+    "Open Claude and write / type ..." is just_write=true: it opens with the prompt in the box.
 
     Args:
-        prompt: Exactly what to send to the AI, as the user worded it (fix only obvious
-            speech-to-text mistakes).
+        prompt: What to send to the AI, as the user worded it (fix only obvious
+            speech-to-text mistakes). If they asked you to write the prompt, the whole prompt you wrote.
         service: claude, chatgpt, gemini, perplexity, copilot, deepseek, grok or mistral.
+        just_write: true = only open it with the prompt written, for the user to send.
     """
     key = (service or "claude").strip().lower()
     key = AI_ALIASES.get(key, key).replace(" ", "")
@@ -819,7 +923,12 @@ def ask_ai(prompt: str, service: str = "claude") -> str:
         return f"I don't know the AI {service!r}. I can use: " + ", ".join(AI_SITES) + "."
     goal = (f"Start a new chat on {key} and send this prompt exactly:\n<<<{prompt}>>>\n"
             "Wait for the whole answer, read it, and finish with done, putting the answer in summary.")
-    return _run(goal, url, ai_ok=True)
+    if just_write:
+        return _write_to(key, prompt)
+    answer = _run(goal, url, ai_ok=True)
+    if answer.startswith("I need you to log in") and not (ctx.stage is not None and ctx.stage.ready):  # but probably in their own Chrome
+        return "I'm not logged in to it in my own browser, so I used yours. " + _write_to(key, prompt)
+    return answer
 
 
 def send_message(person: str, message: str, app: str = "whatsapp") -> str:
@@ -859,7 +968,7 @@ def send_message(person: str, message: str, app: str = "whatsapp") -> str:
 
 
 def open_vedant_browser(url: str = "") -> str:
-    """Open Vedant's own Chrome window (optionally at a website) so the user can log in to a
+    """Open Vedant's own browser (optionally at a website) so the user can log in to a
     site once: Trello, Claude, ChatGPT, WhatsApp Web (scan its QR), Discord, Instagram...
     Logins stay for later tasks. Also use it when the user wants to see that window.
 
@@ -869,15 +978,15 @@ def open_vedant_browser(url: str = "") -> str:
     target = safe_url(url) if url else None
 
     def go():
-        page = current_page()
+        page = current_page(new=bool(target))
         if target:
             page.goto(target, wait_until="domcontentloaded", timeout=30_000)
         return page.url
 
     try:
-        where = WORKER.run(go)
+        where = _again(go)
     except Exception as e:
         _b["browser"] = None
         return f"Couldn't open my browser: {str(e).splitlines()[0][:160]}"
-    return (f"My browser window is open at {where}. Log in there once and I'll stay logged in. "
+    return (f"It's open on my screen at {where}. Log in there once and I'll stay logged in. "
             "Passwords stay with you: I never type them.")

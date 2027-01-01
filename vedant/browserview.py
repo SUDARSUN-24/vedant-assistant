@@ -90,7 +90,7 @@ class BrowserView:
     def __init__(self, port: int | None = None, launch=None):
         from .tools import browser
 
-        self.port = port or browser.CDP_PORT
+        self._port, self._usual = port, browser.CDP_PORT
         self.launch = launch if launch is not None else browser._launch
         self.lock = threading.RLock()
         self.cdp: _Cdp | None = None
@@ -100,6 +100,17 @@ class BrowserView:
         threading.Thread(target=self._idle_watch, daemon=True, name="browserview").start()
 
     # ----- connection -----
+    def _screen(self):
+        """Vedant's own full screen, unless a test or an old laptop uses plain Chrome."""
+        from .context import ctx
+
+        return ctx.stage if self._port is None and ctx.stage is not None and ctx.stage.ready else None
+
+    @property
+    def port(self) -> int:
+        st = self._screen()
+        return st.port if st else self._port or self._usual
+
     def _http(self, path: str, method: str = "GET"):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method=method)
         with urllib.request.urlopen(req, timeout=3) as r:
@@ -116,7 +127,7 @@ class BrowserView:
         out = []
         for t in self._http("/json/list") or []:
             url = t.get("url", "")
-            if t.get("type") == "page" and not url.startswith(("devtools://", "chrome-extension://")):
+            if t.get("type") == "page" and not url.startswith(("devtools://", "chrome-extension://", "https://vedant.screen")):
                 out.append({"id": t["id"], "title": t.get("title") or url, "url": url,
                             "ws": t.get("webSocketDebuggerUrl")})
         return out
@@ -124,11 +135,14 @@ class BrowserView:
     def _ensure(self) -> _Cdp:
         if self.cdp is not None:
             return self.cdp
-        if not self._up():
+        st = self._screen()
+        if st and not st.shown:
+            st.show()  # pages that don't show aren't drawn
+        if not st and not self._up():
             self.launch()  # Vedant's Chrome wasn't open: start it
         tabs = self.tabs()
         if not tabs:
-            self._http("/json/new?about:blank", "PUT")
+            st.open("https://www.google.com") and st.wait_loaded() if st else self._http("/json/new?about:blank", "PUT")
             tabs = self.tabs()
         tab = next((t for t in tabs if t["id"] == self.target), None) or tabs[0]
         if not tab.get("ws"):
@@ -324,8 +338,9 @@ class BrowserView:
                 raise ValueError("That tab is gone.")
             self._drop()
             self.target = tab_id
+            st = self._screen()
             try:
-                urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/activate/{tab_id}", timeout=3).close()
+                st.ask("tab", id=st.tab_of(tab_id)) if st else urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/activate/{tab_id}", timeout=3).close()
             except OSError:
                 pass
             self._ensure()
@@ -335,6 +350,12 @@ class BrowserView:
 
         target = safe_url(url) if url else "about:blank"
         with self.lock:
+            st = self._screen()
+            if st:
+                self._drop()
+                self.target = st.target(st.open(target or "https://www.google.com"))
+                self._ensure()
+                return
             t = self._http("/json/new?" + urllib.parse.quote(target or "about:blank", safe=":/?=&%#"), "PUT")
             self._drop()
             self.target = t.get("id")
@@ -348,7 +369,8 @@ class BrowserView:
                 raise ValueError("That's the last tab.")
             gone = self.target if any(t["id"] == self.target for t in tabs) else tabs[0]["id"]
             self._drop()
-            urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/close/{gone}", timeout=3).close()
+            st = self._screen()
+            st.ask("close", ids=[st.tab_of(gone)]) if st else urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/close/{gone}", timeout=3).close()
             self.target = next(t["id"] for t in tabs if t["id"] != gone)
             self._ensure()
 

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src data: blob:">
+<title>Vedant</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="loading" data-view="home">
+
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<header id="bar">
+  <nav id="tabs" aria-label="Open pages"></nav>
+  <div id="clock"><time id="time"></time> <span id="day"></span></div>
+</header>
+
+<main id="stage">
+  <section id="home" aria-live="polite">
+    <p id="you"></p>
+    <h1 id="words">Getting ready.</h1>
+  </section>
+  <figure id="laptop" hidden>
+    <img id="live" alt="Your laptop's screen, live">
+  </figure>
+  <section id="learn" hidden>
+    <p id="learn-how"></p>
+    <h1 id="learn-line"></h1>
+    <ol id="learn-steps" aria-hidden="true"></ol>
+  </section>
+</main>
+
+<footer id="ground">
+  <section id="ask" hidden role="alertdialog" aria-labelledby="ask-q">
+    <div>
+      <h2 id="ask-q"></h2>
+      <pre id="ask-detail"></pre>
+    </div>
+    <div id="ask-how">
+      <p id="ask-say"></p>
+      <button id="ask-yes" type="button">Yes</button>
+      <button id="ask-no" type="button">No, stop</button>
+    </div>
+  </section>
+  <div id="row">
+    <div id="line" aria-live="polite">
+      <p id="said"></p>
+      <p id="status"></p>
+    </div>
+    <form id="type"><input id="box" autocomplete="off" spellcheck="false" placeholder="Type to Vedant" aria-label="Type to Vedant"></form>
+    <div id="keys">
+      <button id="mic" type="button" aria-pressed="false">Mute mic</button>
+      <button id="see" type="button" aria-pressed="false">Show laptop</button>
+      <button id="hide" type="button">Hide screen</button>
+    </div>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

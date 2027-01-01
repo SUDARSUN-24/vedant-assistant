@@ -15,7 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from vedant.audio import FRAME, Listener, Transcriber  # noqa: E402
+from vedant.audio import FRAME, Listener, hearing  # noqa: E402
 from vedant.settings import load_settings  # noqa: E402
 from vedant.voice import Voice  # noqa: E402
 from scripts.hearing_test import add_noise, norm, to_16k, wer  # noqa: E402
@@ -35,7 +35,7 @@ ONE_BREATH = "Hey Vedant, "
 
 def run():
     s = load_settings()
-    stt = Transcriber(s.whisper_model, s.whisper_language, s.whisper_threads)
+    stt = hearing(s)
     stt.load()
     rng = np.random.default_rng(1)
     results = []
@@ -57,6 +57,8 @@ def run():
         lead = np.zeros(int(16000 * 1.5), np.float32)
         stream = np.concatenate([lead, wake, gap, cmd, tail])
         stream = add_noise(stream + 1e-4, 25, rng)  # a quiet room
+        # the clips end in up to a second of silence, which isn't waiting time
+        last_sound = lead.size + wake.size + gap.size + int(np.flatnonzero(np.abs(cmd) > 0.02)[-1])
         pcm = (stream * 32767 * 0.6).astype(np.int16)
 
         got: dict = {}
@@ -65,12 +67,13 @@ def run():
         lst = Listener(s, stt, on_text=lambda t: (got.setdefault("text", t), done.set()),
                        on_wake=woke.set)
         lst.load_wake_word()
+        lst.running.set()  # normally done by start(), which would also open the microphone
         threading.Thread(target=lst._run, daemon=True).start()
         t0 = time.time()
         end_of_speech = None
         for i in range(0, pcm.size - FRAME, FRAME):  # real-time feed, like a microphone
             lst._frames.put(pcm[i:i + FRAME].copy())
-            if end_of_speech is None and i >= (lead.size + wake.size + gap.size + cmd.size):
+            if end_of_speech is None and i >= last_sound:
                 end_of_speech = time.time()
             time.sleep(FRAME / 16000)
             if done.is_set():

@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import fnmatch
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -20,7 +21,13 @@ KNOWN_FOLDERS = {
     "pictures": "33E28130-4E1E-4676-835A-98395C3BC3BB",
     "videos": "18989B1D-99B5-455B-841C-AB7C74E4DDFC",
     "music": "4BD8D571-6D19-48D3-BE97-422220080E43",
+    "screenshots": "B7BEDE81-DF94-4682-A7D8-57A52620B86F",
 }
+# How people say them.
+FOLDER_NAMES = {"screenshot": "screenshots", "screen shots": "screenshots", "screen shot": "screenshots",
+                "picture": "pictures", "photos": "pictures", "download": "downloads", "document": "documents",
+                "docs": "documents", "video": "videos"}
+_FOLDER_WORDS = re.compile(r"\b(?:my|the|section|folder|folders|directory)\b")
 FILE_TYPES = {
     "image": {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".svg"},
     "video": {".mp4", ".mkv", ".mov", ".avi", ".webm", ".wmv"},
@@ -59,14 +66,44 @@ def known_folder(name: str) -> Path | None:
     return fallback if fallback.exists() else None
 
 
+def _my_home(path: str) -> str:
+    """AI models invent the user name: "C:/Users/yourname/Pictures/x" -> "Pictures/x"."""
+    m = re.match(r"[a-z]:[\\/]+users[\\/]+([^\\/]+)[\\/]+(.+)$", path, re.I)
+    if m and m[1].lower() not in ("public", Path.home().name.lower()) and not Path(path[:m.start(2)]).exists():
+        return m[2]
+    return path
+
+
 def resolve_folder(folder: str) -> Path:
-    """'downloads', 'my desktop', '~/x' or a full path -> a real Path."""
-    f = folder.strip().strip('"')
-    key = f.lower().replace("my ", "").replace(" folder", "").strip()
-    known = known_folder(key)
+    """'downloads', 'my desktop', 'Pictures/Screenshots', '~/x' or a full path -> a real Path."""
+    f = _my_home(folder.strip().strip('"'))
+    known = known_folder(folder_key(f))
     if known:
         return known
+    first, *rest = re.split(r"[\\/]+", f) or [f]
+    if rest and (known := known_folder(folder_key(first))):  # "Pictures\\Screenshots"
+        return known.joinpath(*[r for r in rest if r])
     return Path(os.path.expandvars(os.path.expanduser(f)))
+
+
+def folder_key(said: str) -> str:
+    """'My screenshot section' -> 'screenshots'."""
+    key = " ".join(_FOLDER_WORDS.sub(" ", said.lower()).split())
+    return FOLDER_NAMES.get(key, key)
+
+
+def existing(path: str) -> Path:
+    """Like resolve_folder, for something that should be there already. The AI makes up the user
+    part ("C:/Users/Default/Pictures/Screenshots"), and OneDrive moves Pictures and Desktop."""
+    p = resolve_folder(path)
+    if p.exists():
+        return p
+    m = re.match(r"^(?:[a-z]:)?[\\/]+users[\\/]+[^\\/]+[\\/]+(.+)$", str(p), re.I)
+    if m:
+        for other in (resolve_folder(m.group(1)), Path.home() / m.group(1)):
+            if other.is_absolute() and other.exists():
+                return other
+    return p
 
 
 def search_roots() -> list[Path]:
@@ -127,19 +164,22 @@ def _walk(root: Path, deadline: float):
 
 def find_files(query: str = "", folder: str = "", file_type: str = "", sort: str = "newest",
                include_folders: bool = False) -> str:
-    """Search the user's files by name. Use before opening, moving or deleting files.
+    """Search the user's files and folders by name. Use before opening, moving or deleting files.
 
     Args:
         query: Words that must all be in the name, or a pattern like "*.pdf". Can be empty
             if file_type or folder narrows it down.
-        folder: Where to look: downloads, desktop, documents, pictures, videos, music, or a
-            full path. Empty = all the usual user folders.
-        file_type: image, video, audio, document, archive, installer, code, or an extension
-            like ".pdf".
+        folder: Where to look: downloads, desktop, documents, pictures, videos, music,
+            screenshots, or a full path. Empty = all the usual user folders.
+        file_type: image, video, audio, document, archive, installer, code, an extension
+            like ".pdf", or "folder" for folders only.
         sort: newest, oldest, largest or name.
         include_folders: Also return folders whose names match.
     """
-    roots = [resolve_folder(folder)] if folder else search_roots()
+    roots = [existing(folder)] if folder else search_roots()
+    only_folders = file_type.lower().strip(" .") in ("folder", "folders", "directory", "dir")
+    if only_folders:
+        file_type, include_folders = "", True
     for r in roots:
         if not r.exists():
             return f"The folder {r} doesn't exist."
@@ -147,22 +187,29 @@ def find_files(query: str = "", folder: str = "", file_type: str = "", sort: str
     if file_type and exts is None:
         exts = {file_type.lower() if file_type.startswith(".") else "." + file_type.lower()}
     deadline = time.time() + SEARCH_SECONDS
+    plain = " ".join(_FOLDER_WORDS.sub(" ", query.lower()).split())  # "screenshot section" -> "screenshot"
+    close: list[tuple[Path, os.stat_result]] = []  # only the plain words fit
     found: list[tuple[Path, os.stat_result]] = []
+    if include_folders and not folder and (known := known_folder(folder_key(query))):
+        return f"1 match(es), path | size | modified:\n{_describe(known)}"
     for root in roots:
         for entry, is_dir in _walk(root, deadline):
-            if is_dir and not include_folders:
+            if (is_dir and not include_folders) or (only_folders and not is_dir):
                 continue
             if exts and (is_dir or Path(entry.name).suffix.lower() not in exts):
                 continue
-            if _matches(entry.name, query):
+            fits = _matches(entry.name, query)
+            if fits or (plain and _matches(entry.name, plain)):
                 try:
-                    found.append((Path(entry.path), entry.stat()))
+                    (found if fits else close).append((Path(entry.path), entry.stat()))
                 except OSError:
                     pass
             if len(found) >= 2000:
                 break
+    found = found or close
     if not found:
-        return f"No files matched in {', '.join(map(str, roots))}."
+        what = "folders" if only_folders else "files"
+        return f"No {what} matched in {', '.join(map(str, roots))}."
     key = {"largest": lambda f: -f[1].st_size, "oldest": lambda f: f[1].st_mtime,
            "name": lambda f: f[0].name.lower()}.get(sort, lambda f: -f[1].st_mtime)
     found.sort(key=key)
@@ -176,10 +223,10 @@ def list_folder(folder: str, sort: str = "newest") -> str:
     """List what's inside a folder.
 
     Args:
-        folder: downloads, desktop, documents, pictures, videos, music, or a full path.
+        folder: downloads, desktop, documents, pictures, videos, music, screenshots, or a full path.
         sort: newest, largest or name.
     """
-    p = resolve_folder(folder)
+    p = existing(folder)
     if not p.is_dir():
         return f"{p} isn't a folder."
     items = []
@@ -195,15 +242,26 @@ def list_folder(folder: str, sort: str = "newest") -> str:
     return f"{p} has {len(items)} item(s):\n" + "\n".join(lines)
 
 
+# What a browser can show by itself.
+SHOWS = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".txt", ".md", ".mp4", ".webm", ".mp3", ".wav", ".ogg", ".m4a", ".html", ".htm"}
+
+
 def open_path(path: str) -> str:
-    """Open a file with its default app, or open a folder in File Explorer.
+    """Open a file (pictures, PDFs, text, videos and sound open on Vedant's own screen), or a folder in File Explorer.
 
     Args:
-        path: Full path to a file or folder, or a folder name like downloads.
+        path: Full path to a file or folder, or a folder's name like downloads, screenshots or
+            Pictures/Trip.
     """
-    p = resolve_folder(path)
+    p = existing(path)
     if not p.exists():
         return f"{p} doesn't exist. Use find_files to get the exact path."
+    from .web import step_aside
+
+    st = ctx.stage
+    if p.is_file() and p.suffix.lower() in SHOWS and st is not None and st.open(p.resolve().as_uri()):
+        return f"Opened {p} on my screen."
+    step_aside()
     os.startfile(str(p))
     return f"Opened {p}."
 
@@ -304,9 +362,13 @@ def move_files(paths: list[str], destination_folder: str) -> str:
         destination_folder: Target folder: a full path or downloads, desktop, documents...
     """
     dest = resolve_folder(destination_folder)
+    if not dest.is_absolute():
+        return "Give a full path for the folder to move them to."
     if why := _protected(dest / "x"):
         return f"I won't move things into {dest}: {why}."
-    dest.mkdir(parents=True, exist_ok=True)
+    paths = [str(resolve_folder(raw)) if _my_home(raw.strip().strip('"')) != raw.strip().strip('"') else raw for raw in paths]
+    if any(Path(raw.strip().strip('"')).exists() for raw in paths):  # no empty folder for made-up paths
+        dest.mkdir(parents=True, exist_ok=True)
     moved, problems = [], []
     for raw in paths:
         p = Path(raw.strip().strip('"'))
@@ -322,6 +384,9 @@ def move_files(paths: list[str], destination_folder: str) -> str:
         else:
             shutil.move(str(p), str(target))
             moved.append(p.name)
+    if not moved and any(p.endswith(("doesn't exist", "not a full path")) for p in problems):
+        return ("Nothing was moved. Get the real paths with find_files or list_folder, then call this again. "
+                "Problems: " + "; ".join(problems))
     msg = f"Moved {len(moved)} item(s) to {dest}."
     return msg + (" Problems: " + "; ".join(problems) if problems else "")
 

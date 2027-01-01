@@ -137,7 +137,7 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
   <button data-a="stop_talking" title="Stop talking, or stop the task Vedant is doing"><span class="i">✋</span>Stop</button>
   <button id="browserBtn" title="Vedant's own browser: watch it work, or log in to a site"><span class="i">🌐</span>Browser</button>
   <button data-a="lock"><span class="i">🔒</span>Lock</button>
-  <button data-a="sleep" data-ask="Put the laptop to sleep? The phone will lose the connection until it wakes."><span class="i">🌙</span>Sleep</button>
+  <button data-a="sleep"><span class="i">🌙</span>Sleep</button>
 </div>
 <div class="opts">
   <label><input type="checkbox" id="speak"> Speak on laptop</label>
@@ -278,7 +278,7 @@ Tap 🎙 to talk, tap again to send.<br>Try “add a card to my Trello”, “as
         transcribing: 'Listening…', speaking: 'Speaking…'}[s.state] || (away ? 'Online · away from home' : 'Online'));
       const c = s.confirm;
       if (c && (!lastConfirm || lastConfirm !== c.id)) {
-        lastConfirm = c.id; $('cq').textContent = c.question; $('cd').textContent = c.detail || '';
+        lastConfirm = c.id; $('cq').textContent = c.question; $('cd').textContent = c.detail || ''; $('cyes').style.display = c.voice ? 'none' : '';
         $('cd').style.display = c.detail ? 'block' : 'none'; $('confirm').classList.add('show');
         if (navigator.vibrate) navigator.vibrate(150);
       } else if (!c) { lastConfirm = null; $('confirm').classList.remove('show'); }

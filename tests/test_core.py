@@ -197,11 +197,12 @@ def test_delete_needs_yes(tmp_path, monkeypatch):
     trashed = []
     monkeypatch.setattr(send2trash, "send2trash", lambda p: trashed.append(p))
     target = str(tmp_path / "setup_v2.exe")
-    ctx.confirm = lambda q, d="": False
+    ctx.confirm = lambda q, d="": pytest.fail("a button or anyone's yes isn't enough to delete")
+    ctx.confirm_master = lambda q, d="", times=2: False
     assert "nothing was deleted" in delete_files([target])
     assert trashed == []
     asked = []
-    ctx.confirm = lambda q, d="": asked.append(q) or True
+    ctx.confirm_master = lambda q, d="", times=2: asked.append(q) or times == 2
     assert "Moved 1 item" in delete_files([target])
     assert trashed == [target] and "setup_v2.exe" in asked[0]
 
@@ -327,8 +328,8 @@ def test_daily_quota_rests_model_until_reset_and_skips_it_next_time():
             return fake_response(text="from backup")
 
     b = Brain(ctx.settings, SimpleNamespace(models=Models()))
-    assert b.ask("hi") == "from backup"
-    assert b.ask("hi again") == "from backup"
+    assert b.ask("what is a quokka?") == "from backup"
+    assert b.ask("why are they so happy?") == "from backup"
     assert used == [first, second, second]  # the tired model isn't even tried the 2nd time
 
 
@@ -422,7 +423,7 @@ def fake_actions(monkeypatch):
     ("turn it up", ("volume", "up")), ("mute", ("volume", "mute")),
     ("next song", ("media", "next")), ("pause", ("media", "pause")),
     ("lock my laptop", ("power", "lock")), ("close my laptop", ("power", "sleep")),
-    ("go to sleep", ("power", "sleep")), ("brightness 70", ("brightness", 70)),
+    ("put my laptop to sleep", ("power", "sleep")), ("brightness 70", ("brightness", 70)),
     ("set a timer for 10 minutes", ("timer", "in 10 minutes")), ("timer 1 hour", ("timer", "in 1 hours")),
     ("close discord", ("close", "discord")),
 ])
@@ -441,7 +442,7 @@ def test_quick_open_only_when_sure(fake_actions):
     assert handle("Hey Vedant, open Spotify please") == "Opening Spotify."
     assert handle("play spotify") == "Opening Spotify."
     for not_simple in ("open youtube", "open chrome and search for cats", "play some lofi",
-                       "open my downloads folder", "who won the race last night",
+                       "open my cat pictures folder", "who won the race last night",
                        "delete the old installers"):
         assert handle(not_simple) is None, not_simple
     assert launched == ["Spotify", "Spotify"]
@@ -526,7 +527,7 @@ def test_run_project_matches_misheard_names_and_plans_start(tmp_path, monkeypatc
     assert projects.plan(tmp_path / "tuk-tuk-rush")["port"] == 5173
     assert projects.plan(tmp_path / "portfolio")["kind"] == "static"
     # Saying no starts nothing.
-    monkeypatch.setattr(projects, "_port_open", lambda port: False)
+    monkeypatch.setattr(projects, "running_port", lambda folder, expected=0: None)
     monkeypatch.setattr(ctx, "ask_permission", lambda *a: False)
     started = []
     monkeypatch.setattr(projects.subprocess, "Popen", lambda *a, **k: started.append(a))

@@ -25,3 +25,6 @@ pytest>=8.0
 qrcode>=8.0  # QR code for connecting the phone
 websockets>=13.0  # Chrome DevTools websocket for the phone's Browser view
 playwright==1.55.0  # drives Vedant's own Chrome window (uses the installed Chrome, no browser download)
+pywebview>=6.2  # only its WebView2 files and pythonnet, for Vedant's own full screen (stage_host.py)
+comtypes>=1.4.8  # reads buttons and links by name (Windows UI Automation)
+pycaw>=20260927  # turns other apps' sound down while Vedant listens

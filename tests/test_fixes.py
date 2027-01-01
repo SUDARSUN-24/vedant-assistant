@@ -34,6 +34,7 @@ def test_gemini_fails_fast_on_offline_dns_error(monkeypatch):
             calls.append(model)
             raise OSError("[Errno 11001] getaddrinfo failed")
 
+    monkeypatch.setattr("vedant.gemini.SECOND_ASK", 60)  # a busy laptop mustn't bring in the second model here
     g = Gemini({"models": ["m1", "m2", "m3", "m4"]}, SimpleNamespace(models=OfflineModels()))
     with pytest.raises(OSError):
         g.generate("hi")
@@ -85,7 +86,7 @@ def test_brain_strips_leaked_tools_used_from_reply():
     from google.genai import types
     from vedant.brain import Brain
 
-    part = types.Part.from_text(text="All set!\n\n[tools used: look_at_screen, search_web]")
+    part = types.Part.from_text(text="It's 56.\n\n[tools used: look_at_screen, search_web]")
     resp = SimpleNamespace(candidates=[SimpleNamespace(content=types.Content(role="model", parts=[part]))],
                            function_calls=[], text=part.text)
 
@@ -94,7 +95,9 @@ def test_brain_strips_leaked_tools_used_from_reply():
             return resp
 
     b = Brain(ctx.settings, SimpleNamespace(models=Models()))
-    assert b.ask("check something") == "All set!"
+    assert b.ask("what is seven times eight") == "It's 56."
+    part.text = resp.text = "All set!\n\n[tools used: look_at_screen, search_web]"
+    assert "haven't actually done" in b.ask("check something")  # no tool ran, so it isn't all set
 
 
 def test_listener_request_capture_never_deadlocks_without_mic():
@@ -120,6 +123,7 @@ def test_screen_horizontal_scroll_uses_hwheel(monkeypatch):
     from vedant import remote
     from vedant.tools import screen
 
+    monkeypatch.setattr(screen.pilot, "snapshot", lambda: ("", frozenset()))  # don't look at the real screen
     wheels = []
     monkeypatch.setattr(remote, "_wheel", lambda amt, horizontal=False: wheels.append((amt, horizontal)))
     assert screen.scroll("left", 3) == "Scrolled left."
@@ -167,20 +171,21 @@ def test_power_sleep_and_quit_vedant_require_confirmation(monkeypatch):
     scheduled = []
     monkeypatch.setattr(system, "_later", lambda s, fn: scheduled.append((s, fn)))
 
-    ctx.confirm = lambda q, d="": False
+    ctx.confirm = lambda q, d="": pytest.fail("only the master's own voice can do this")
+    ctx.confirm_master = lambda q, d="", times=2: False
     assert "said no" in system.power("sleep")
     assert scheduled == []
 
-    ctx.confirm = lambda q, d="": True
+    ctx.confirm_master = lambda q, d="", times=2: times == 2
     assert "sleep in 4 seconds" in system.power("sleep")
     assert len(scheduled) == 1
 
     # quit_vedant
     quit_called = []
     ctx.quit = lambda: quit_called.append(True)
-    ctx.confirm = lambda q, d="": False
+    ctx.confirm_master = lambda q, d="", times=2: False
     assert "said no" in system.quit_vedant()
-    ctx.confirm = lambda q, d="": True
+    ctx.confirm_master = lambda q, d="", times=2: times == 2
     assert "Shutting myself down" in system.quit_vedant()
     assert len(scheduled) == 2
 
@@ -455,7 +460,7 @@ def test_extract_facts_auto_learns_profile_and_ignores_commands():
 
     facts = extract_facts("My name is Sun. I live in Bangkok. My favorite game is Elden Ring.")
     texts = [f[2] for f in facts]
-    assert "User's name is Sun" in texts
+    assert not any("name is" in t for t in texts)  # names are fixed (master.py), never learned
     assert "Lives in Bangkok" in texts
     assert "Favorite game is Elden Ring" in texts
 

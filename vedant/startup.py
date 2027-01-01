@@ -40,13 +40,13 @@ def sync(enabled: bool, link: Path | None = None) -> str:
             log.info("removed the start-with-Windows shortcut")
             return "removed"
         return "off"
-    if link.exists():
+    if link.exists() and "--quiet".encode("utf-16-le") in link.read_bytes():  # older ones open the full screen at every start
         return "on"
     if not link.parent.exists():
         return "no startup folder"
     ps = (
         "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:JLINK); "
-        "$s.TargetPath = $env:JEXE; $s.Arguments = '-m vedant'; $s.WorkingDirectory = $env:JDIR; "
+        "$s.TargetPath = $env:JEXE; $s.Arguments = '-m vedant --quiet'; $s.WorkingDirectory = $env:JDIR; "
         "$s.Description = 'Vedant voice assistant'; $s.Save()"
     )
     env = dict(os.environ, JLINK=str(link), JEXE=str(pythonw()), JDIR=str(ROOT))

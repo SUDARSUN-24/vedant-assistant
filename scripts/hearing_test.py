@@ -2,7 +2,7 @@
 runs them through Vedant's speech-to-text, and scores how much it got right.
 
   .venv\\Scripts\\python scripts\\hearing_test.py              # default model
-  .venv\\Scripts\\python scripts\\hearing_test.py --model base small
+  .venv\\Scripts\\python scripts\\hearing_test.py --model parakeet small
   .venv\\Scripts\\python scripts\\hearing_test.py --record      # test YOUR voice with the mic
 
 Synthetic voices are cleaner than a real person in a room, so treat the score as a best
@@ -21,6 +21,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from vedant.audio import Transcriber  # noqa: E402
+from vedant.settings import DATA  # noqa: E402
 from vedant.voice import Voice  # noqa: E402
 
 PHRASES = [
@@ -124,15 +125,20 @@ def synth_all(voices, cache: Path):
     return out
 
 
+def ears(model: str) -> Transcriber:
+    """"parakeet" (the default), or the name of a Whisper model."""
+    return Transcriber(fast=DATA / "voices" / "parakeet") if model == "parakeet" else Transcriber(model)
+
+
 def run(models, voices, noise_levels):
     cache = Path(__file__).resolve().parent.parent / "data" / "hearing_cache"
     print("Making test audio...")
     clips = synth_all(voices, cache)
     rng = np.random.default_rng(0)
     for model in models:
-        tr = Transcriber(model)
+        tr = ears(model)
         tr.load()
-        print(f"\n=== Whisper model: {model} ===")
+        print(f"\n=== {tr.ears} ===")
         for snr in noise_levels:
             label = "clean" if snr is None else f"noise {snr} dB"
             per_voice = {}
@@ -160,7 +166,7 @@ def run(models, voices, noise_levels):
 def record_mode(model):
     import sounddevice as sd
 
-    tr = Transcriber(model)
+    tr = ears(model)
     tr.load()
     print("Read each line out loud after the beep (4 seconds each). Ctrl+C to stop.\n")
     errs = []
@@ -179,7 +185,7 @@ def record_mode(model):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", nargs="+", default=["small"])
+    ap.add_argument("--model", nargs="+", default=["parakeet"])
     ap.add_argument("--voices", nargs="+", default=VOICES)
     ap.add_argument("--record", action="store_true")
     ap.add_argument("--quick", action="store_true", help="clean audio only (about 4x faster)")

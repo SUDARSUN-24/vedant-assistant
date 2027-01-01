@@ -1,0 +1,126 @@
+/* Vedant's own screen. The sky follows the real time of day (app.js sets --ink and paints it); the ground is
+   always the same dark indigo, so the controls look the same at noon and at midnight.
+   One typeface, Anek Latin: what you say is set narrow, what Vedant says is set wide. */
+@font-face {
+  font-family: "Anek";
+  src: url("AnekLatin.ttf");
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
+}
+
+:root {
+  --ground: #131741;
+  --ground-high: #1f2560;
+  --moon: #f1ecff;
+  --haze: #aeb0dc;
+  --marigold: #ffb32c;
+  --kumkum: #ff5a4d;
+  --ink: var(--moon);
+  --band: 104px;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+html, body { height: 100%; overflow: hidden; }
+
+body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--ground);
+  color: var(--moon);
+  font: 400 19px/1.4 "Anek", "Leelawadee UI", "Nirmala UI", sans-serif;
+  user-select: none;
+}
+
+#sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
+
+/* ---- top: the time at home, the open pages when there are any ---- */
+#bar { display: flex; align-items: stretch; min-height: 52px; color: var(--ink); }
+#clock { margin-left: auto; padding: 14px 32px 0; font-stretch: 85%; white-space: nowrap; }
+#time { font-weight: 650; }
+#tabs { display: flex; min-width: 0; flex: 1; }
+#tabs:empty { display: none; }
+[data-view="page"] #bar, [data-view="laptop"] #bar { background: var(--ground); color: var(--moon); }
+
+.tab { display: flex; min-width: 0; max-width: 260px; flex: 0 1 auto; color: var(--haze); }
+.tab button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.tab .name { min-width: 0; padding: 0 4px 0 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-stretch: 85%; }
+.tab .shut { flex: none; width: 34px; font-size: 21px; line-height: 1; }
+.tab:hover { color: var(--moon); }
+.tab.on { background: var(--ground-high); color: var(--moon); }
+.tab.on .name { font-weight: 600; }
+.tab.sound .name::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 9px; border-radius: 50%; background: var(--marigold); }
+.tab.broken .name { color: var(--kumkum); }
+
+/* ---- the middle ---- */
+#stage { position: relative; min-height: 0; }
+/* The words end where the longest petal can reach (app.js: 0.82 - 0.125 * 1.55 of the width). */
+#home, #learn { position: absolute; left: 6vw; right: 39vw; bottom: 11vh; color: var(--ink); }
+#you { min-height: 1.4em; margin-bottom: 14px; font-size: 27px; font-stretch: 75%; opacity: .82; }
+h1 { font-weight: 560; font-stretch: 125%; font-size: clamp(36px, 4.7vw, 96px); line-height: 1.06; letter-spacing: -.012em; text-wrap: balance; overflow-wrap: break-word; }
+/* What was said before steps back while you talk. */
+#words { transition: opacity .25s; }
+[data-state="listening"] #words, [data-state="transcribing"] #words, [data-state="thinking"] #words { opacity: .34; }
+h1.long { font-size: clamp(28px, 2.9vw, 58px); line-height: 1.16; text-wrap: pretty; }
+h1.longer { font-size: clamp(22px, 1.9vw, 38px); line-height: 1.28; font-stretch: 110%; text-wrap: pretty; }
+[data-view="page"] #home, [data-view="laptop"] #home, [data-view="learn"] #home { display: none; }
+
+#laptop { position: absolute; inset: 0; background: #0b0e2c; }
+#live { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+#learn-how { margin-bottom: 14px; font-size: 27px; font-stretch: 75%; }
+#learn-steps { display: flex; gap: 10px; margin-top: 34px; padding: 0; list-style: none; }
+#learn-steps li { width: 34px; height: 7px; border-radius: 4px; background: currentColor; opacity: .28; }
+#learn-steps li.done { background: var(--marigold); opacity: 1; }
+
+/* ---- the ground ---- */
+#ground { position: relative; background: var(--ground); }
+#row { display: flex; align-items: center; gap: 28px; height: var(--band); padding: 0 32px; }
+#line { flex: 1 1 0; min-width: 0; }
+#said, #status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#said { font-size: 23px; font-weight: 560; font-stretch: 112%; }
+#status { color: var(--haze); font-stretch: 85%; }
+#status:empty, #said:empty { display: none; }
+[data-view="home"] #said, [data-view="learn"] #said { display: none; }
+[data-view="home"] #status, [data-view="learn"] #status { font-size: 21px; color: var(--moon); }
+/* The sky picture paints the ground too then, with the small sun in it. */
+[data-view="page"] #ground, [data-view="laptop"] #ground { background: none; }
+/* When a page is open, Vedant's sun sits on the left edge of the ground, and the words move over for it. */
+[data-view="page"] #line, [data-view="laptop"] #line { padding-left: 118px; }
+
+#type { flex: 0 1 380px; }
+#box { width: 100%; padding: 13px 20px; border: 2px solid transparent; border-radius: 26px; background: var(--ground-high); color: var(--moon); font: inherit; user-select: text; }
+#box::placeholder { color: var(--haze); }
+
+#keys { display: flex; gap: 6px; }
+#keys button, #ask button { padding: 13px 18px; border: 0; border-radius: 10px; background: none; color: var(--moon); font: inherit; font-stretch: 90%; cursor: pointer; white-space: nowrap; }
+#keys button:hover { background: var(--ground-high); }
+#keys button[aria-pressed="true"] { background: var(--ground-high); color: var(--marigold); }
+:focus-visible { outline: 3px solid var(--marigold); outline-offset: 2px; }
+
+/* ---- a question: the ground rises, so it's never hidden behind a page ---- */
+#ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 56px; align-items: center; padding: 30px 32px 22px; border-top: 6px solid var(--kumkum); }
+#ask.easy { border-color: var(--marigold); }
+#ask h2 { font-weight: 600; font-stretch: 115%; font-size: 34px; line-height: 1.15; text-wrap: balance; }
+#ask-detail { max-height: 6.2em; margin-top: 12px; overflow: auto; color: var(--haze); font: inherit; font-size: 17px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#ask-detail:empty { display: none; }
+#ask-how { display: flex; align-items: center; gap: 12px; }
+#ask-say { max-width: 19em; margin-right: 20px; font-size: 29px; font-weight: 560; line-height: 1.25; text-wrap: balance; }
+#ask-say:empty { display: none; }
+#ask button { background: var(--ground-high); }
+#ask #ask-yes { background: var(--marigold); color: var(--ground); font-weight: 650; }
+
+@media (max-width: 1150px) {
+  #home, #learn { right: 8vw; bottom: 30vh; }
+  #row { gap: 14px; padding: 0 18px; }
+  #type { flex-basis: 200px; }
+  #keys button { padding: 12px 10px; }
+  #ask { grid-template-columns: 1fr; }
+}
+
+/* What to do next, when there's nothing else to say. */
+[data-state="open"] #status:empty, [data-state="idle"] #status:empty { display: block; }
+[data-state="open"] #status:empty::before { content: "Go on, I’m still listening."; }
+[data-state="idle"] #status:empty::before { content: "Say “Hey Vedant”."; }
+[data-muted="true"] #status:empty::before { content: "My microphone is off."; }

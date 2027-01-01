@@ -25,6 +25,11 @@ class App:
     target: str  # AppID, steam id, epic URL, or a command
 
     def launch(self) -> None:
+        from .web import step_aside
+
+        step_aside()  # a real program opens on the laptop, behind Vedant's full screen
+        if self.name.lower() == "google chrome" and open_chrome():
+            return
         if self.kind == "app":
             subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{self.target}"])
         elif self.kind == "steam":
@@ -47,12 +52,53 @@ BUILTINS = [
 ALIASES = {
     "vscode": "visual studio code", "vs code": "visual studio code", "code": "visual studio code",
     "chrome": "google chrome", "explorer": "file explorer", "files": "file explorer",
-    "my files": "file explorer", "terminal": "windows terminal", "cmd": "command prompt",
+    "my files": "file explorer", "terminal": "windows terminal", "wt": "windows terminal", "cmd": "command prompt",
     "store": "microsoft store", "calc": "calculator", "edge": "microsoft edge",
     "ppt": "powerpoint", "insta": "instagram", "yt music": "youtube music",
 }
 SKIP_NAMES = re.compile(r"uninstall|readme|help|release notes|documentation|website|redistributable"
                         r"|steamworks common", re.I)
+
+
+# ---------- Chrome profiles ----------
+
+def chrome_profiles() -> tuple[dict[str, str], str]:
+    """({"Profile 5": "Sudarsun", ...}, the folder of the last profile used)."""
+    f = Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/User Data/Local State"
+    try:
+        prof = json.loads(f.read_text(encoding="utf-8")).get("profile", {})
+        names = {d: str(v.get("name") or d).split("@")[0] for d, v in prof.get("info_cache", {}).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}, ""
+    last = prof.get("last_used") or ""
+    return names, last if last in names else ""
+
+
+def find_chrome_profile(name: str = "") -> tuple[str, str] | None:
+    """(folder, name) of the profile meant, or of the usual one when no name is given."""
+    from ..context import ctx
+
+    names, last = chrome_profiles()
+    want = name.strip() or str((ctx.settings or {}).get("chrome_profile") or "").strip()
+    if want:
+        order = sorted(names, key=lambda d: d != last)  # two with one name: the one used last
+        best = max(order, key=lambda d: fuzz.ratio(want.lower(), names[d].lower()), default=None)
+        if best and fuzz.ratio(want.lower(), names[best].lower()) >= 70:
+            return best, names[best]
+        if name.strip():
+            return None
+    return (last, names[last]) if last else None
+
+
+def open_chrome(profile: str = "") -> bool:
+    """Open Chrome straight in a profile. Without one, Chrome can stop at "Who's using Chrome?"."""
+    from .web import browser_exe
+
+    exe, hit = browser_exe("chrome"), find_chrome_profile(profile)
+    if not exe or not hit:
+        return False
+    subprocess.Popen([exe, f"--profile-directory={hit[0]}"])
+    return True
 
 
 # ---------- index ----------
@@ -197,18 +243,27 @@ def _app_score(a: str, b: str, **kwargs) -> float:
 
 # ---------- tools ----------
 
-def open_app(name: str) -> str:
+def open_app(name: str, profile: str = "") -> str:
     """Open an installed app or game (Steam and Epic games included), or a Windows tool
     like Settings, File Explorer, Task Manager or the Recycle Bin.
 
     Args:
         name: The app or game name as the user said it, e.g. "spotify", "vs code", "valorant".
+        profile: Only for Chrome: which profile to open, e.g. "Work". Empty = the usual one. Also
+            use this when the user picks a name on the "Who's using Chrome?" screen.
     """
+    if profile and ALIASES.get(name.lower().strip(), name.lower().strip()) == "google chrome":
+        hit = find_chrome_profile(profile)
+        if hit is None:
+            return f"No Chrome profile is called {profile}. Profiles: {', '.join(chrome_profiles()[0].values())}."
+        return f"Opened Chrome with the {hit[1]} profile." if open_chrome(profile) else "Chrome isn't installed."
     app, maybe = match_app(name, INDEX.apps())
     if app is None:
         hint = f" Close matches: {', '.join(maybe)}." if maybe else ""
         return f"I couldn't find an app or game called {name}.{hint}"
     app.launch()
+    if app.name.lower() == "google chrome" and (hit := find_chrome_profile()):
+        return f"Opened Chrome with the {hit[1]} profile. Nothing left to choose."
     label = {"steam": " (Steam)", "epic": " (Epic Games)"}.get(app.kind, "")
     return f"Launched {app.name}{label}."
 
@@ -238,22 +293,138 @@ PROTECTED_PROCS = {"explorer.exe", "csrss.exe", "winlogon.exe", "svchost.exe", "
 def _windows():
     import pygetwindow as gw
 
-    skip = {"Program Manager", "Vedant HUD", "Windows Input Experience", "Windows Widgets"}
+    skip = {"Program Manager", "Vedant HUD", "Vedant", "Windows Input Experience", "Windows Widgets"}
     return [w for w in gw.getAllWindows() if w.title.strip() and w.title not in skip and w.visible]
 
 
+_BROWSER_NAMES = {"browser", "chrome", "google chrome", "edge", "microsoft edge", "firefox", "mozilla firefox",
+                  "brave", "opera", "vivaldi"}
+
+
+def _pages(q: str, wins: list) -> list:
+    """Browser windows showing this page ("youtube"), unless they asked for the browser itself."""
+    from . import pilot
+
+    if q in _BROWSER_NAMES or len(q) < 3:
+        return []
+    return [w for w in wins if pilot.browser_of(w.title)
+            and fuzz.partial_ratio(q, pilot.page_of(w.title).lower()) >= 85]
+
+
+def _close_tabs(q: str, wins: list) -> str:
+    """Close just the tab that's showing. Closing the window took every other tab with it."""
+    import pyautogui
+
+    from . import pilot
+
+    closed = 0
+    for w in wins:
+        hwnd = w._hWnd
+        if not pilot.bring_to_front(hwnd):
+            time.sleep(0.3)
+        before = pilot.title_of(hwnd)
+        if pilot.front_window() != hwnd or fuzz.partial_ratio(q, pilot.page_of(before).lower()) < 85:
+            continue  # not in front, or another page by now: Ctrl+W would close the wrong thing
+        pyautogui.hotkey("ctrl", "w")
+        end = time.monotonic() + 2.0
+        while time.monotonic() < end:
+            now = pilot.title_of(hwnd)  # "" once the window is gone (it was the last tab)
+            if not now or pilot.page_of(now) != pilot.page_of(before):
+                closed += 1
+                break
+            time.sleep(0.1)
+    if not closed:
+        return f"I tried to close the {q} tab, but it's still open. The page may be asking something."
+    return f"Closed {'the ' + q + ' tab' if closed == 1 else f'{closed} {q} tabs'}. Any other tabs are still open."
+
+
+_A_VIDEO = re.compile(r"(?:(?:the|this|that|my|youtube|playing) )*(?:video|movie|clip|show|song|music video)")
+
+
+def _close_video(wins: list) -> str:
+    """"Close the video": its tab, never the browser. Once that took every other tab with it."""
+    from . import pilot, video
+
+    hit = video._player()
+    if hit is None:
+        return "Nothing called video is open."
+    w = next((w for w in wins if w._hWnd == hit[0]), None)
+    if w is None or not pilot.browser_of(w.title):  # VLC and the like
+        if w is not None:
+            w.close()
+        return "Closed the video." if w is not None else "Nothing called video is open."
+    done = _close_tabs(hit[1], [w])
+    return "Closed the video. Your other tabs are still open." if done.startswith("Closed") else done
+
+
+def _whole_browser(q: str, wins: list) -> str:
+    """Closing a browser closes every tab in it, so check first, unless they said its name themselves.
+    "" = go ahead."""
+    from ..context import ctx
+    from . import page, pilot
+
+    if q not in _BROWSER_NAMES or re.search(r"\b(?:browsers?|chrome|edge|firefox|brave|opera|vivaldi)\b", ctx.request, re.I):
+        return ""
+    mine = [w for w in wins if pilot.browser_of(w.title) and (q == "browser" or fuzz.partial_ratio(q, w.title.lower()) >= 85)]
+    n = page.tab_count([w._hWnd for w in mine]) if mine else 0
+    if n > 1 and not ctx.confirm(f"Close the whole browser, with all {n} tabs?", ""):
+        return "The user said no, so the browser stays open. To close one tab, use close_tabs."
+    return ""
+
+
+def _close_own(q: str) -> str:
+    """The tab with that name on Vedant's own screen. "" if it isn't about one of those."""
+    from ..context import ctx
+
+    st = ctx.stage
+    if st is None or not st.ready or not st.tabs or q in _BROWSER_NAMES:
+        return ""
+    if _A_VIDEO.fullmatch(q):
+        tid = st.video_tab()
+        gone = [t for t in st.tabs if t["id"] == tid]
+    else:
+        host = lambda t: (re.sub(r"^https?://(?:www\.)?|/.*$", "", t["url"])).lower()
+        gone = [t for t in st.tabs if len(q) >= 3 and (fuzz.partial_ratio(q, t["title"].lower()) >= 88 or q.replace(" ", "") in host(t))]
+    if not gone:
+        return ""
+    if not st.ask("close", ids=[t["id"] for t in gone]):
+        return f"I couldn't close {q}."
+    return "Closed the video." if _A_VIDEO.fullmatch(q) else f"Closed {q if len(gone) == 1 else f'{len(gone)} {q} tabs'}."
+
+
 def close_app(name: str) -> str:
-    """Close an app or window politely (it can still ask to save unsaved work).
+    """Close an app or window politely (it can still ask to save unsaved work). For a website or a video
+    open in a browser, only its tab is closed. For several tabs, or all but some, use close_tabs. If nothing has
+    that name, tell the user; never close something else instead.
 
     Args:
-        name: The app name or part of the window title, e.g. "chrome", "notepad".
+        name: The app name, the website, or part of the window title, e.g. "chrome", "notepad", "youtube".
     """
     import psutil
 
     q_raw = name.strip().lower()
     if not q_raw:
         return "Give the name of the app to close."
+    mine = _close_own(q_raw)
+    if mine:
+        return mine
     wins = _windows()
+    if _A_VIDEO.fullmatch(q_raw):
+        return _close_video(wins)
+    if re.fullmatch(r"(?:(?:the|this|current|browser) )*(?:tab|page|website|web page)", q_raw):
+        from .page import close_tabs
+
+        return close_tabs(close="this")
+    whole = _whole_browser(q_raw, wins)
+    if whole:
+        return whole
+    pages = _pages(q_raw, wins)
+    if pages:
+        ids = {id(w) for w in pages}
+        apart = [w for w in wins if id(w) not in ids and len(q_raw) >= 3 and fuzz.partial_ratio(q_raw, w.title.lower()) >= 85]
+        if not apart:  # else there's a real app with that name: close that one, not the page
+            return _close_tabs(q_raw, pages)
+        wins = apart
     titles_low = [w.title.lower() for w in wins]
     if len(q_raw) >= 3:
         hit = process.extractOne(q_raw, titles_low, scorer=fuzz.partial_ratio) if titles_low else None
@@ -304,9 +475,18 @@ def switch_to_window(name: str) -> str:
     """
     wins = _windows()
     hit = process.extractOne(name, [w.title for w in wins], scorer=fuzz.partial_ratio) if wins else None
+    if not hit or hit[1] < 85:
+        from .page import show_tab
+
+        shown = show_tab(name)  # it may be a tab behind the one that shows
+        if shown:
+            return shown
     if not hit or hit[1] < 70:
         return f"No open window matches {name}."
+    from .web import step_aside
+
     win = wins[hit[2]]
+    step_aside()
     try:
         if win.isMinimized:
             win.restore()

@@ -139,16 +139,6 @@ def extract_facts(text: str) -> list[tuple[str, str, str]]:
     def clean(val: str) -> str:
         return re.sub(r"\s+", " ", val).strip(" .,!?;:\"'")
 
-    # Name
-    m = re.search(
-        r"\b(?:my name is|call me)\s+([A-Za-z][A-Za-z '\-]{1,35}?)(?:\s+(?:and|but|so)\b|[.!?,;]|$)",
-        s, re.I,
-    )
-    if m and m.group(1).lower() not in ("back", "later", "when", "if", "a", "the"):
-        name = clean(m.group(1))
-        if name:
-            out.append(("profile", "user_name", f"User's name is {name}"))
-
     # Location
     m = re.search(
         r"\b(?:i live in|i'?m from|i am from|i'?m based in)\s+([A-Za-z][A-Za-z ,'\-]{1,45}?)(?:\s+(?:and|but|so)\b|[.!?;]|$)",

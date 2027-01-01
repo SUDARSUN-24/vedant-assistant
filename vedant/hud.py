@@ -34,6 +34,7 @@ FONT = "Segoe UI"
 STATE_LOOK = {  # state -> (accent color, pill label, card subtitle)
     "loading": (MUTED, "Starting…", "Starting up"),
     "idle": (CYAN, "Vedant", "Ready · say “Hey Vedant”"),
+    "open": (CYAN, "Just talk", "Just talk, I’m still listening"),
     "listening": (CYAN, "Listening", "Listening…"),
     "transcribing": (CYAN, "Hearing…", "Understanding…"),
     "thinking": (AMBER, "Thinking", "Thinking…"),
@@ -41,6 +42,7 @@ STATE_LOOK = {  # state -> (accent color, pill label, card subtitle)
     "speaking": (CYAN, "Speaking", "Speaking…"),
     "confirm": (AMBER, "Confirm", "Waiting for your OK"),
     "muted": (MUTED, "Muted", "Mic muted"),
+    "resting": (MUTED, "Resting", "Resting · say “Hey Vedant”"),
     "error": (RED, "Error", "Problem"),
 }
 
@@ -56,9 +58,12 @@ WS_EX_NOACTIVATE = 0x08000000
 
 class HUD:
     def __init__(self, settings, on_text, on_listen, on_stop, on_quit, get_level, on_mute,
-                 on_phone=None, on_voice_mode=None):
+                 on_phone=None, on_voice_mode=None, on_state=None, on_quit_ask=None, on_screen=None):
+        self.on_screen = on_screen or (lambda: None)  # bring up the full screen
+        self.on_quit_ask = on_quit_ask or (lambda: self.post(self.quit))
         self.s = settings
         self.on_phone = on_phone or (lambda: None)
+        self.on_state = on_state or (lambda state: None)  # told about every state change
         self.on_voice_mode = on_voice_mode or (lambda offline: None)
         self.on_text, self.on_listen, self.on_stop = on_text, on_listen, on_stop
         self.on_quit, self.get_level, self.on_mute = on_quit, get_level, on_mute
@@ -77,6 +82,8 @@ class HUD:
         self._dragged = False
         self._last_w = 0
         self._last_h = 0
+        self._pointer = None  # Pilot's own pointer, made when it's first needed
+        self._ring = None
         self._build()
         self._tray = None
 
@@ -85,6 +92,7 @@ class HUD:
         self._q.put((fn, args))
 
     def set_state(self, state: str):
+        self.on_state(state)
         self.post(self._set_state, state)
 
     def show_user(self, text: str):
@@ -96,11 +104,36 @@ class HUD:
     def set_status(self, text: str):
         self.post(self._set_status, text)
 
-    def ask_confirm(self, question: str, detail: str, callback):
-        self.post(self._show_confirm, question, detail, callback)
+    def ask_confirm(self, question: str, detail: str, callback, voice: bool = False):
+        """voice: only the master's spoken yes counts, so there's no Yes button."""
+        self.post(self._show_confirm, question, detail, callback, voice)
 
     def hide_confirm(self):
         self.post(self._hide_confirm)
+
+    def point(self, x: int, y: int, label: str = ""):
+        """Show Pilot's own pointer gliding to that spot."""
+        self.post(self._point, x, y, label)
+
+    def mark(self, box=None, label: str = "", stay: float = 90.0):
+        """Draw a ring around a box on the screen (None = take it away)."""
+        self.post(self._mark, box, label, stay)
+
+    def _mark(self, box, label, stay):
+        if self._ring is None:
+            if box is None:
+                return
+            from .pointer import Ring
+
+            self._ring = Ring(self.root, self.k)
+        self._ring.show(box, label, stay) if box is not None else self._ring.hide()
+
+    def _point(self, x, y, label):
+        if self._pointer is None:
+            from .pointer import Pointer
+
+            self._pointer = Pointer(self.root, self.k)
+        self._pointer.go(x, y, label)
 
     def notify(self, title: str, message: str):
         try:
@@ -181,7 +214,12 @@ class HUD:
                          bg=color, font=(FONT, 8, "bold"), cursor="hand2", pady=px(2))
             b.pack(side="left", padx=(0, px(8)))
             b.bind("<Button-1>", lambda e, v=val: self._answer(v))
-        tk.Label(self.c_btns, text="or say yes / no", fg=MUTED, bg="#191308", font=(FONT, 8)).pack(side="left")
+            if val:
+                self.c_yes = b
+            else:
+                self.c_no = b
+        self.c_or = tk.Label(self.c_btns, text="or say yes / no", fg=MUTED, bg="#191308", font=(FONT, 8))
+        self.c_or.pack(side="left")
 
         # Subtle command input (only shown when expanded)
         self.input_row = tk.Frame(self.body, bg=INPUT_BG, highlightbackground=BORDER_IDLE,
@@ -226,6 +264,7 @@ class HUD:
     def _build_menu(self):
         self.menu = tk.Menu(self.root, tearoff=0, bg=SURFACE, fg=TEXT, activebackground=CYAN_SOFT,
                             activeforeground=TEXT, bd=0)
+        self.menu.add_command(label="Open Vedant's full screen", command=lambda: self.on_screen())
         self.menu.add_command(label="Expand / collapse pill", command=self._toggle_expand)
         self.menu.add_command(label="Listen now", command=self.on_listen)
         self.menu.add_command(label="Stop talking", command=self.on_stop)
@@ -247,7 +286,7 @@ class HUD:
         self.menu.add_separator()
         self.menu.add_command(label="Connect phone…", command=self._phone)
         self.menu.add_command(label="Hide to tray", command=self._hide)
-        self.menu.add_command(label="Quit Vedant", command=self.quit)
+        self.menu.add_command(label="Quit Vedant", command=lambda: self.on_quit_ask())
 
     # ---------- Win32 polish: rounded corners + never steal focus ----------
     def _hwnd(self):
@@ -402,7 +441,7 @@ class HUD:
         self._placeholder(not self.entry_var.get())
         self._apply_win32_style(no_activate=True)
         self._update_opacity()
-        if self.state in ("idle", "muted"):
+        if self.state in ("idle", "open", "muted", "resting"):
             self._schedule_collapse(4.0)
 
     def _on_escape(self, _e=None):
@@ -417,7 +456,7 @@ class HUD:
     def _on_leave(self, _e=None):
         self._hover = False
         self._update_opacity()
-        if self.state in ("idle", "muted") and not self._typing:
+        if self.state in ("idle", "open", "muted", "resting") and not self._typing:
             self._schedule_collapse(3.5)
 
     # ---------- UI-thread handlers ----------
@@ -431,7 +470,7 @@ class HUD:
         self.root.configure(bg=border)
         if state in ("listening", "thinking", "working", "speaking", "transcribing"):
             self._collapse_at = 0.0
-        elif state in ("idle", "muted"):
+        elif state in ("idle", "open", "muted", "resting"):
             self._schedule_collapse()
         self._update_opacity()
 
@@ -468,8 +507,12 @@ class HUD:
         self.status.configure(text=text[:140] if text else "")
         self._repack_body()
 
-    def _show_confirm(self, question, detail, cb):
+    def _show_confirm(self, question, detail, cb, voice=False):
         self._confirm_cb = cb
+        self.c_yes.pack_forget()
+        if not voice:
+            self.c_yes.pack(side="left", padx=(0, self._px(8)), before=self.c_no)
+        self.c_or.configure(text="only your voice can say yes" if voice else "or say yes / no")
         self._collapse_at = 0.0
         lines = detail.splitlines()
         if len(lines) > 6:
@@ -524,7 +567,7 @@ class HUD:
         self.s.save_user_value("hud_compact", self.compact_mode)
         if not self.compact_mode and not self.expanded:
             self._apply_expanded(True)
-        elif self.compact_mode and self.state in ("idle", "muted"):
+        elif self.compact_mode and self.state in ("idle", "open", "muted", "resting"):
             self._schedule_collapse(1.5)
 
     def _toggle_voice_mode(self):
@@ -605,9 +648,18 @@ class HUD:
         try:
             while True:
                 fn, args = self._q.get_nowait()
-                fn(*args)
+                try:
+                    fn(*args)
+                except Exception:  # one bad update must not freeze the panel for good
+                    if fn == self.quit:
+                        return
+                    logging.getLogger("vedant.hud").exception("a HUD update failed")
         except queue.Empty:
             pass
+        try:
+            self.root.winfo_exists()
+        except tk.TclError:
+            return  # closed just now
         if self.root.state() == "withdrawn":
             self.root.after(150, self._tick)
             return
@@ -622,7 +674,7 @@ class HUD:
         if w != self._last_w or h != self._last_h:
             self._set_geometry(w, h)
         self._draw()
-        delay = 120 if self.state in ("idle", "muted", "loading") else 33
+        delay = 120 if self.state in ("idle", "open", "muted", "resting", "loading") else 33
         self.root.after(delay, self._tick)
 
     # ---------- tray ----------
@@ -637,12 +689,13 @@ class HUD:
         d.ellipse((4, 4, 60, 60), outline=(34, 211, 238, 255), width=6)
         d.ellipse((22, 22, 42, 42), fill=(232, 241, 248, 255))
         menu = pystray.Menu(
-            pystray.MenuItem("Show / hide pill", lambda: self.toggle(), default=True),
+            pystray.MenuItem("Open Vedant's full screen", lambda: self.on_screen(), default=True),
+            pystray.MenuItem("Show / hide pill", lambda: self.toggle()),
             pystray.MenuItem("Expand / collapse", lambda: self.post(self._toggle_expand)),
             pystray.MenuItem("Listen now", lambda: self.on_listen()),
             pystray.MenuItem("Mute / unmute mic", lambda: self.post(self._toggle_mute)),
             pystray.MenuItem("Connect phone…", lambda: self._phone()),
-            pystray.MenuItem("Quit Vedant", lambda: self.post(self.quit)),
+            pystray.MenuItem("Quit Vedant", lambda: self.on_quit_ask()),
         )
         self._tray = pystray.Icon("vedant", img, "Vedant", menu)
         self._tray.run_detached()

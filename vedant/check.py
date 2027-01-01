@@ -1,6 +1,7 @@
 """`python -m vedant --check`: tests each part and prints PASS / FAIL with a fix."""
 from __future__ import annotations
 
+import sys
 import time
 import traceback
 
@@ -35,11 +36,13 @@ def to_16k(pcm24: np.ndarray) -> np.ndarray:
 
 
 def run_check(settings) -> int:
-    from .audio import Transcriber
+    from .audio import hearing
     from .context import ctx
     from .voice import Voice
 
     results.clear()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # a letter the window can't show is no reason to fail
     print("Vedant self-check\n")
     ctx.settings = settings
     state: dict = {}
@@ -90,15 +93,15 @@ def run_check(settings) -> int:
         state["pcm"] = pcm
         return f"{settings.voice}, {pcm.size / 24000:.1f}s of audio"
 
-    @step("Hearing (Whisper speech to text)")
+    @step("Hearing (speech to text)")
     def stt():
         if "pcm" not in state:
             raise RuntimeError("skipped: needs the voice step")
-        tr = Transcriber(settings.whisper_model, settings.whisper_language, settings.whisper_threads)
+        tr = hearing(settings)
         text = tr.transcribe(to_16k(state["pcm"]))
         if "chrome" not in text.lower():
             raise RuntimeError(f"heard {text!r}")
-        return f"model {settings.whisper_model}, heard {text!r}"
+        return f"{tr.ears}, heard {text!r}"
 
     @step("Wake word")
     def wake():

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import re
 import threading
 import time
@@ -14,6 +15,7 @@ from .providers import (
     configured_providers,
     generate_openai_compat,
     has_image,
+    is_small,
     split_model,
     supports_vision,
 )
@@ -23,6 +25,17 @@ log = logging.getLogger("vedant.gemini")
 # Gemini 3 models refuse tool calls without a "thought signature". Calls made by another
 # model (after a switch) don't have one; Google documents this value to skip the check.
 SKIP_SIGNATURE = b"skip_thought_signature_validator"
+
+# Someone is waiting for a spoken answer, so give up on a stuck model early and try the next.
+TEXT_TIMEOUT = 15  # seconds
+VISION_TIMEOUT = 25  # a screenshot takes longer to read
+# No answer after this long: ask the next model as well, and take whichever answers first. On a busy evening
+# the same free model took 1 second for one request and 12 for the next.
+SECOND_ASK, SECOND_LOOK = 2.2, 3.5  # seconds, for words and for pictures
+MOST_AT_ONCE = 3
+SLOW_SECONDS = 9  # an answer slower than this puts the model at the back of the line...
+SLOW_FOR = 600  # ...for this long
+MAX_REST = 3600
 
 
 def next_quota_reset(now: datetime | None = None) -> float:
@@ -59,6 +72,10 @@ def rest_seconds(err: Exception) -> float | None:
     msg = str(err)
     low = msg.lower()
     if code == 429:
+        # Groq's daily limit comes back bit by bit, and it says when: "try again in 14m24s".
+        m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?", low)
+        if m and any(m.groups()):
+            return int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 + float(m[3] or 0) + 1
         if "perday" in low or "per day" in low or "rpd" in low or "tpd" in low or "daily" in low:
             return max(60.0, next_quota_reset() - time.time())
         retry_after = getattr(err, "retry_after", None)
@@ -78,6 +95,8 @@ class Gemini:
         self.s = settings
         self.client = client
         self._rest: dict[str, float] = {}
+        self._strikes: dict[str, int] = {}  # failures in a row, so a broken model rests longer
+        self._slow: dict[str, float] = {}  # model -> when it may go back to its normal place
         self._lock = threading.Lock()
         self.rest_file = rest_file
         if rest_file:
@@ -123,6 +142,7 @@ class Gemini:
         order = list(dict.fromkeys((prefer or []) + base))
         now = time.time()
         ready = [m for m in order if self._rest.get(m, 0) <= now]
+        ready.sort(key=lambda m: self._slow.get(m, 0) > now)  # stable: only slow ones move back
         return ready or sorted(order, key=lambda m: self._rest.get(m, 0))
 
     def rest(self, model: str, seconds: float) -> None:
@@ -139,6 +159,22 @@ class Gemini:
             except OSError:
                 pass
 
+    def _strike(self, model: str) -> None:
+        """Overloaded or stuck: rest 1 minute, then 5, then 25, then an hour. Trying it again every
+        30 seconds made the user wait for the same failure over and over."""
+        n = self._strikes.get(model, 0)
+        self._strikes[model] = n + 1
+        self._slow[model] = time.time() + SLOW_FOR  # and after its rest it isn't the first choice for a while
+        self.rest(model, min(MAX_REST, 60 * 5 ** min(n, 5)))
+
+    def _answered(self, model: str, seconds: float) -> None:
+        self._strikes.pop(model, None)
+        if seconds > SLOW_SECONDS:
+            log.info("%s took %.0f s: using faster models first for a while", model, seconds)
+            self._slow[model] = time.time() + SLOW_FOR
+        else:
+            self._slow.pop(model, None)
+
     def is_resting(self, model: str) -> bool:
         return self._rest.get(model, 0) > time.time()
 
@@ -154,65 +190,119 @@ class Gemini:
                 if getattr(p, "function_call", None) and not getattr(p, "thought_signature", None):
                     p.thought_signature = SKIP_SIGNATURE
 
+    @staticmethod
+    def _with_timeout(config, contents):
+        from google.genai import types
+
+        ms = 1000 * (VISION_TIMEOUT if has_image(contents) else TEXT_TIMEOUT)
+        opts = types.HttpOptions(timeout=ms)
+        if config is None:
+            return types.GenerateContentConfig(http_options=opts)
+        if not isinstance(config, types.GenerateContentConfig) or config.http_options:
+            return config
+        return config.model_copy(update={"http_options": opts})
+
     def _call_one(self, spec: str, contents, config):
         prov, model = split_model(spec)
         if prov == "gemini":
             if self.client is None:
                 raise RuntimeError("Gemini client is not configured")
             self.sign_calls(contents)
-            return self.client.models.generate_content(model=model, contents=contents, config=config)
+            return self.client.models.generate_content(model=model, contents=contents,
+                                                       config=self._with_timeout(config, contents))
         return generate_openai_compat(prov, model, contents, config=config, settings=self.s)
 
-    def generate(self, contents, config=None, models: list[str] | None = None):
+    def generate(self, contents, config=None, models: list[str] | None = None, light=None):
         """Try each model in turn across configured providers. `models` is consumed: a failing
         model is removed from it, so a caller passing the same list again sticks with the one
-        that worked."""
+        that worked. light() gives a smaller (contents, config) for providers with a size limit."""
         need_vision = has_image(contents)
         models = models if models is not None else self.available(vision=need_vision)
         if need_vision:
             models = [m for m in models if supports_vision(m)] or self.available(vision=True)
         last = None
         timeouts = 0
-        while models:
-            spec = models[0]
-            prov, _ = split_model(spec)
-            for attempt in range(2):
+        answers: queue.Queue = queue.Queue()
+        waiting: set[str] = set()  # asked, no answer yet
+        tries: dict[str, int] = {}
+        patience = SECOND_LOOK if need_vision else SECOND_ASK
+        others = self.s.get("ask_second_model", True)
+
+        def ask(spec: str, after: float = 0.0) -> None:
+            waiting.add(spec)
+            tries[spec] = tries.get(spec, 0) + 1
+            small = light is not None and is_small(split_model(spec)[0], self.s)
+            what = light() if small else (contents, config)
+
+            def run():
+                if after:
+                    time.sleep(after)
+                began = time.monotonic()
                 try:
-                    return self._call_one(spec, contents, config)
+                    got, err = self._call_one(spec, *what), None
                 except Exception as e:
-                    last = e
-                    code = getattr(e, "code", None)
-                    log.warning("%s failed: %s", spec, str(e)[:160])
-                    if code in (401, 403):
-                        # Bad/expired key for this provider: skip its other models and fall over
-                        # to any remaining provider instead of failing everything.
-                        self.rest(spec, 3600)
-                        same_prov = [m for m in models[1:] if split_model(m)[0] == prov]
-                        for m in same_prov:
-                            self.rest(m, 3600)
-                        models[:] = [spec] + [m for m in models[1:] if split_model(m)[0] != prov]
-                        if len(models) == 1:
-                            raise
-                        break
-                    if _is_network_error(e):
-                        if attempt == 0:
-                            time.sleep(0.5)
-                            continue
-                        raise  # offline / DNS down: trying more models won't help
-                    if _is_timeout_error(e):
-                        timeouts += 1
-                        if timeouts >= 2:
-                            raise  # stalled connection: don't burn minutes across all models
-                        break  # try one backup model once without retrying this stalled one
-                    wait = rest_seconds(e)
-                    if wait is not None:
-                        self.rest(spec, wait)
-                        break
-                    if code == 400 or code == 404 or code == 422:
-                        break  # this model can't do this request: try the next
-                    if attempt == 0:
-                        time.sleep(1)  # transient blip: one quick retry
-            models.pop(0)
+                    got, err = None, e
+                took = time.monotonic() - began
+                if err is None:
+                    self._answered(spec, took)
+                answers.put((spec, got, err))
+
+            threading.Thread(target=run, daemon=True, name=f"ask {spec}").start()
+
+        while models:
+            if not waiting:
+                ask(models[0])
+            try:
+                more = [m for m in models if m not in waiting] if others and len(waiting) < MOST_AT_ONCE else []
+                spec, resp, e = answers.get(timeout=patience if more else None)
+            except queue.Empty:
+                log.info("no answer from %s yet: asking %s too", ", ".join(sorted(waiting)), more[0])
+                ask(more[0])
+                continue
+            waiting.discard(spec)
+            if e is None:
+                if spec in models:  # the next step of this request starts with the one that answered
+                    models.remove(spec)
+                models.insert(0, spec)
+                return resp
+            last = e
+            prov, _ = split_model(spec)
+            code = getattr(e, "code", None)
+            log.warning("%s failed: %s", spec, str(e)[:160])
+            if code in (401, 403):
+                # Bad/expired key for this provider: skip its other models and fall over
+                # to any remaining provider instead of failing everything.
+                same_prov = [m for m in models if split_model(m)[0] == prov]
+                for m in dict.fromkeys([spec] + same_prov):
+                    self.rest(m, 3600)
+                models[:] = [m for m in models if split_model(m)[0] != prov]
+                continue
+            if _is_network_error(e):
+                if tries[spec] == 1:
+                    ask(spec, after=0.5)
+                    continue
+                if waiting:
+                    models[:] = [m for m in models if m != spec]
+                    continue
+                raise e  # offline / DNS down: trying more models won't help
+            if _is_timeout_error(e):
+                self._strike(spec)
+                timeouts += 1
+                if timeouts >= 2 and not waiting:
+                    raise e  # stalled connection: don't burn minutes across all models
+            else:
+                wait = rest_seconds(e)
+                if wait is not None:
+                    if code == 429:
+                        self.rest(spec, wait)  # out of quota: it says when it's back
+                    else:
+                        self._strike(spec)
+                elif code == 404:
+                    self.rest(spec, 24 * 3600)  # this model is gone: don't ask for it every time
+                elif code not in (400, 413, 422) and tries[spec] == 1:  # 413 = too big: it won't work twice
+                    ask(spec, after=1.0)  # transient blip: one quick retry
+                    continue
+            models[:] = [m for m in models if m != spec]
         if last is None:
             raise RuntimeError("no AI models configured")
         raise last

@@ -7,20 +7,11 @@ import re
 from datetime import datetime
 
 from ..context import ctx
+from ..master import MASTER
 from ..memory_store import DEFAULT_STORE
 from . import memory, reminders, weather
 
 log = logging.getLogger("vedant.briefing")
-
-
-def _detect_user_name() -> str:
-    if ctx.settings and ctx.settings.get("user_name"):
-        return str(ctx.settings["user_name"]).strip()
-    for note in memory.load_notes():
-        m = re.match(r"User's name is (.+)", note, re.I)
-        if m:
-            return m.group(1).strip()
-    return ""
 
 
 def _detect_city(city: str = "") -> str:
@@ -48,7 +39,7 @@ def daily_briefing(city: str = "") -> str:
         city: Optional city for weather (defaults to config city or your remembered city).
     """
     now = datetime.now()
-    name = _detect_user_name()
+    name = MASTER
     parts: list[str] = [
         f"{_greeting(now.hour, name)}. It's {now:%A, %d %B} at {now:%I:%M %p}.".replace(" 0", " ")
     ]

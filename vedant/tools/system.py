@@ -1,6 +1,8 @@
 """Power, volume, media, brightness, laptop status, PowerShell commands, clipboard."""
 from __future__ import annotations
 
+import ctypes
+import re
 import subprocess
 import threading
 import time
@@ -20,20 +22,41 @@ def _later(seconds: float, fn) -> None:
     threading.Timer(seconds, fn).start()
 
 
+def _sleeps_like_a_phone() -> bool:
+    """Newer laptops only have "modern standby": they ignore the old order to sleep, and sleep when the screen goes off."""
+    can = (ctypes.c_ubyte * 128)()
+    try:
+        if ctypes.WinDLL("powrprof").CallNtPowerInformation(4, None, 0, can, 128):
+            return False
+    except OSError:
+        return False
+    return bool(can[20]) and not can[5]  # AoAc, and no S3
+
+
+def _screen_off() -> None:
+    ctx.sleep_now.set()  # on the charger Vedant normally keeps the laptop awake
+    time.sleep(0.5)
+    ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x0112, 0xF170, 2, 2, 2000, None)  # everyone: turn the screen off
+
+
 def power_now(action: str) -> str:
-    """Internal helper for already-confirmed sleep/hibernate (e.g. phone UI confirmation)."""
+    """Internal helper for sleep and hibernate, once the master has said yes."""
     a = action.lower().replace(" ", "_").replace("-", "_")
     if a in ("sleep", "hibernate"):
+        if _sleeps_like_a_phone():
+            _later(4, _screen_off)
+            return "Putting the laptop to sleep in 4 seconds." + (" It can't hibernate." if a == "hibernate" else "")
         state = "Hibernate" if a == "hibernate" else "Suspend"
         cmd = ("Add-Type -AssemblyName System.Windows.Forms; "
                f"[System.Windows.Forms.Application]::SetSuspendState('{state}', $false, $false)")
-        _later(4, lambda: _ps(cmd))
+        _later(4, lambda: (ctx.sleep_now.set(), _ps(cmd)))
         return f"Putting the laptop to {a} in 4 seconds."
     return power(action)
 
 
 def power(action: str) -> str:
-    """Lock, sleep ("close my laptop"), shut down, restart or sign out. Sleep, hibernate,
+    """Lock, sleep ("close my laptop", "put the laptop to sleep"), shut down, restart or sign out.
+    Only for the laptop: "go to sleep" said to Vedant is the rest tool. Sleep, hibernate,
     shut down, restart and sign out ask for confirmation first. Shut down and restart wait
     30 seconds so they can be cancelled with action="cancel".
 
@@ -124,6 +147,23 @@ def set_brightness(level: int) -> str:
     return f"Brightness set to {n}%."
 
 
+def show_desktop(back: bool = False) -> str:
+    """Minimise every window, or bring them back."""
+    r = _ps(f"(New-Object -ComObject Shell.Application).{'UndoMinimizeAll' if back else 'MinimizeAll'}()")
+    if r.returncode != 0:
+        return "I couldn't do that."
+    return "They're back." if back else "Everything's minimised."
+
+
+def change_brightness(by: int) -> str:
+    """A step brighter or darker than now."""
+    r = _ps("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness")
+    now = (r.stdout or "").strip()
+    if not now.isdigit():
+        return "This screen doesn't let me change brightness."
+    return set_brightness(max(5, min(100, int(now) + by)))
+
+
 def system_status() -> str:
     """Battery, CPU, memory, disk space, uptime and the heaviest apps. Use for "why is my
     laptop slow", battery questions, or cleaning-up advice."""
@@ -158,10 +198,13 @@ def system_status() -> str:
     return "\n".join(lines)
 
 
+_JUST_OPENS = re.compile(r"^\s*(?:start|start-process)\s+(['\"]?)(\w+)(?:\.exe)?\1\s*$", re.I)
+
+
 def run_command(command: str, purpose: str, keep_running: bool = False) -> str:
     """Run a PowerShell command, for setting things up: installing apps with winget, changing
     settings, checking Wi-Fi, git, starting a project, and anything no other tool covers. The
-    user sees the command and must say yes.
+    user sees the command and must say yes. To open an app, the Terminal too, use open_app.
 
     Args:
         command: The PowerShell command. Must not need typing input while it runs.
@@ -170,6 +213,15 @@ def run_command(command: str, purpose: str, keep_running: bool = False) -> str:
             ("npm run dev", "python manage.py runserver"): it opens in its own window and
             keeps running. Then open the local URL with open_website.
     """
+    m = _JUST_OPENS.match(command)
+    if m and not keep_running:  # "start cmd" to open the terminal: that's just opening an app
+        from . import apps
+
+        name = m.group(2).lower()
+        if name in ("cmd", "powershell", "pwsh") and "terminal" in purpose.lower():
+            name = "terminal"
+        if apps.match_app(name, apps.INDEX.apps())[0]:
+            return apps.open_app(name)
     if not ctx.ask_permission("commands", f"Run a command to {purpose}?", command):
         return "The user said no, so I didn't run it."
     if keep_running:
@@ -197,12 +249,30 @@ def read_clipboard() -> str:
     return text[:6000] if text else "The clipboard is empty (or holds an image)."
 
 
+# "I'm a little bit tired today" isn't an order, but a small model once went to sleep over it.
+_ABOUT_ME = re.compile(r"\b(?:i|i'm|i've|i'll|i'd|we|we're|my)\b", re.I)
+_TO_VEDANT = re.compile(r"\b(?:you|your|yourself|vedant)\b|(?:^|[.,!?;]\s*)(?:(?:so|and|now|please|just|okay|ok) )*(?:go (?:to sleep|to bed|rest)|sleep|rest|take a|stop listening|be quiet)\b", re.I)
+
+
+def rest() -> str:
+    """Vedant itself rests: it goes quiet and stops reacting until the user says "Hey Vedant".
+    Use for "go to sleep", "take a rest", "stop listening", "you can sleep now" said to Vedant.
+    It does nothing to the laptop (that's power with action="sleep"), and doesn't put Vedant's screen away (vedant_screen)."""
+    said = (ctx.request or "").replace("’", "'")
+    if _ABOUT_ME.search(said) and not _TO_VEDANT.search(said):
+        return "NOT DONE: they said that about themselves, not to you. Stay awake and just answer them."
+    fn = getattr(ctx, "rest", None)
+    if fn is not None:
+        fn()
+    return "Resting. Say Hey Vedant when you need me."
+
+
 def quit_vedant() -> str:
-    """Close and exit the Vedant assistant itself (not the laptop). Asks the user first."""
+    """Close and exit the Vedant assistant itself (not the laptop). Only the master's own voice can allow it."""
     fn = getattr(ctx, "quit", None)
     if fn is None:
         return "Vedant isn't running in background HUD mode right now."
-    if not ctx.ask_permission("power", "Quit Vedant?"):
+    if not ctx.ask_permission("quit", "Quit Vedant?"):
         return "The user said no, staying online."
     _later(2, fn)
     return "Shutting myself down in 2 seconds. See you later."

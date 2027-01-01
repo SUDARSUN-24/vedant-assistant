@@ -8,29 +8,33 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .master import MASTER, NAME
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 CONFIG_FILE = ROOT / "config.json"
 
 DEFAULTS: dict = {
-    "assistant_name": "Vedant",
-    "user_name": "",
+    "assistant_name": NAME,  # fixed, and so is the next one: see master.py
+    "user_name": MASTER,
     "city": "",  # optional default city for daily briefings & weather (else learned from memory)
     # Tried in order; each model has its own free daily quota (some only 20 requests a day),
     # so a long chain lasts all day. Measured 2026-11-29 with a tool call: 3-flash-preview
     # 1.9 s, flash-lite-latest 1.0 s, 3.1-flash-lite-preview 2.5 s, 4-hydrogen 4.5 s.
     # 2.5 Flash goes last: it's the only one with free Google Search, so save it for that.
     # gemini-flash-latest (3.8) was overloaded and timing out, so it's left out.
-    "models": ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-flash-lite-latest",
-               "gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite",
+    # Measured again 2026-12-28: the lite models answer in 1.6-3 s, while 3.5-flash and
+    # 4-hydrogen were overloaded (503) all day, so the lite ones go first.
+    "models": ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.1-flash-lite",
+               "gemini-3.1-flash-lite-preview", "gemini-3.5-flash-lite", "gemini-3.5-flash",
                "gemini-4-hydrogen", "gemini-2.5-flash"],
     "search_model": "gemini-2.5-flash",
     # Extra 100% free cloud providers (zero local RAM/CPU weight). Each activates automatically
     # when its key is added to .env (GROQ_API_KEY, OPENROUTER_API_KEY, CEREBRAS_API_KEY).
     # Fast text models (Groq/Cerebras) run first for chat/tools to save Gemini's daily quota for
     # vision, browser/desktop agents, and Google Search.
-    "groq_models": ["groq:openai/gpt-oss-120b", "groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-20b",
-                    "groq:llama-3.3-70b-versatile"],
+    # Free Groq takes about 7,000-8,000 tokens a minute per model, so it gets a small request (light.py).
+    "groq_models": ["groq:openai/gpt-oss-120b", "groq:openai/gpt-oss-20b", "groq:qwen/qwen3.8-27b"],
     "cerebras_models": ["cerebras:gpt-oss-120b", "cerebras:qwen-3.8-27b"],
     "openrouter_models": ["openrouter:openrouter/free"],
     "custom_providers": {},  # e.g. {"ollama": {"url": "http://localhost:11434/v1/chat/completions", "no_key": true}}
@@ -41,6 +45,9 @@ DEFAULTS: dict = {
     "wake_threads": 4,
     "hotkey": "ctrl+alt+j",
     "stop_hotkey": "ctrl+alt+x",
+    # "parakeet" = NVIDIA's Parakeet: on real Hindi speakers 5% of words wrong and 0.4 s a sentence, Whisper small 18% and
+    # 2 s (30 Dec 2026). English only; "whisper" = always Whisper, which is also what other languages use.
+    "hearing": "parakeet",
     "whisper_model": "small",
     # "en" is ~2x faster than auto-detect, and auto-detect heard Thai-accented English as Thai.
     # Set "th" to speak Thai, or None to auto-detect (slower).
@@ -53,12 +60,14 @@ DEFAULTS: dict = {
     "speech_rate": "+8%",
     "follow_up": "question",  # "question" | "always" | "never"
     "follow_up_seconds": 6,
+    "conversation_seconds": 60,  # after an answer the master can go on without "Hey Vedant" for this long; 0 = always say it
     "silence_seconds": 0.65,
     "start_timeout_seconds": 6,
     "max_listen_seconds": 25,
     # "send" = the final step of a browser or desktop task: sending a message, posting, buying,
     # deleting. The steps before it (clicking around, typing a draft) don't ask.
-    "confirm": {"delete": True, "power": True, "input": True, "commands": True, "send": True},
+    # Deleting, switching off, quitting and commands always ask, by voice, whatever this says (context.py).
+    "confirm": {"delete": True, "power": True, "input": True, "commands": True, "projects": True, "send": True},
     "stay_awake_on_charger": True,  # keep the laptop awake while Vedant runs and it's plugged in
     "start_with_windows": True,  # a Startup-folder shortcut, so Vedant is back after a restart
     "search_folders": [
@@ -67,6 +76,13 @@ DEFAULTS: dict = {
     ],
     "history_turns": 30,  # recent exchanges kept verbatim; older ones roll into a local summary + FTS5 recall
     "privacy_redact": True,  # mask API keys, passwords & card numbers locally before sending to cloud AI
+    "pilot": True,  # find buttons and links by name through Windows before using a screenshot
+    "other_sound_while_listening": 20,  # % other apps' sound drops to while Vedant listens; 0 = leave it
+    "voice_id": True,  # fixed: only the master's voice is listened to (voiceid.py)
+    "ask_second_model": True,  # a slow AI model? ask the next one too and take the first answer
+    "full_screen": True,  # Vedant's own screen, where sites, videos and PDFs open; false = your browser
+    "camera": True,  # may take one photo when you ask it to look at something; false = never
+    "chrome_profile": "",  # which Chrome profile "open Chrome" uses; empty = the last one you used
     "my_sites": {},  # name -> URL of your own websites, e.g. {"portfolio": "https://..."}
     "project_folders": ["C:/Projects"],  # project names here are taught to speech recognition
     "extra_hotwords": [],  # more words it should expect to hear (names, places, jargon)
@@ -97,6 +113,10 @@ def _merge(base: dict, extra: dict) -> dict:
     return out
 
 
+# What config.json can't change: Vedant has one name and one master, and only listens to that voice.
+FIXED = {"assistant_name": NAME, "user_name": MASTER, "voice_id": True}
+
+
 class Settings(dict):
     """A dict with attribute access: settings.model == settings["model"]."""
 
@@ -124,6 +144,8 @@ class Settings(dict):
 
     def save_user_value(self, key: str, value) -> None:
         """Persist one value into config.json (e.g. the HUD position)."""
+        if key in FIXED:
+            return
         self[key] = value
         current = {}
         if CONFIG_FILE.exists():
@@ -146,4 +168,4 @@ def load_settings() -> Settings:
             user = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         except ValueError as e:
             raise SystemExit(f"config.json is not valid JSON: {e}") from e
-    return Settings(_merge(DEFAULTS, user))
+    return Settings(_merge(DEFAULTS, user) | FIXED)

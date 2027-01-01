@@ -5,6 +5,7 @@ import json
 import re
 
 from ..context import ctx
+from ..master import MASTER, NAME, about_names
 from ..memory_store import DEFAULT_STORE, shield
 from ..settings import DATA
 
@@ -17,6 +18,11 @@ def _using_default_notes() -> bool:
 
 
 def load_notes() -> list[str]:
+    """What's saved, without anything that would give Vedant or its master a name: those are fixed."""
+    return [n for n in _saved_notes() if not about_names(n)]
+
+
+def _saved_notes() -> list[str]:
     if _using_default_notes():
         DEFAULT_STORE.migrate_legacy(notes_path=PATH, log_path=LOG)
         facts = DEFAULT_STORE.all_facts(limit=200)
@@ -42,6 +48,8 @@ def remember(note: str) -> str:
     Args:
         note: The fact, as a short sentence.
     """
+    if about_names(note):
+        return f"Not saved: names are fixed. You are {NAME} and they are {MASTER}. Tell them so."
     if _using_default_notes():
         DEFAULT_STORE.migrate_legacy(notes_path=PATH, log_path=LOG)
         DEFAULT_STORE.add_fact(note)
